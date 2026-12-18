@@ -3,6 +3,7 @@
 # the state volume, the command handling and the supervision.
 #
 #   tests/smoke.sh <image>          (docker or podman, whichever `docker` is)
+#   PHP_VER=8.4 tests/smoke.sh <image>   (image built with another PHP version)
 #
 # No database needed: an LMS that is not installed yet still has to redirect
 # to its installer, which proves nginx -> PHP-FPM -> Symfony works.
@@ -12,6 +13,8 @@ IMAGE=${1:?usage: tests/smoke.sh <image>}
 NAME=chamilo-smoke-$$
 VOL=chamilo-smoke-$$
 PORT=${SMOKE_PORT:-18080}
+# The PHP version the image must run: the Dockerfile's default unless given.
+PHP_VER=${PHP_VER:-$(sed -n 's/^ARG PHP_VER=//p' "$(dirname "$0")/../Dockerfile")}
 fails=0
 
 run()  { docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" \
@@ -82,7 +85,7 @@ docker rm -f "$NAME" >/dev/null
 
 # --- Other commands run instead of the web tier ------------------------------
 out=$(timeout 60 docker run --rm -v "$VOL:/var/lib/chamilo" "$IMAGE" php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null || true)
-check "custom command runs (php)" "8.3" "$out"
+check "custom command runs, expected PHP version" "$PHP_VER" "$out"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; exit 1; fi

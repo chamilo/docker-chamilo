@@ -6,7 +6,7 @@ touching the Dockerfile, compose, the entrypoint or the LMS ref.
 ## What this repo is
 
 A **docker-only** repo: it ships a `Dockerfile` that builds a single
-**PHP 8.3-FPM + nginx** container for the Chamilo LMS. The LMS source is
+**PHP-FPM + nginx** container (PHP 8.3 by default) for the Chamilo LMS. The LMS source is
 **not** vendored — it is **fetched at build time** at a pinned ref of
 `chamilo/chamilo-lms` (the `CHAMILO_LMS_REF` build arg). Do **not** commit
 the LMS source tree here; that bloats the repo and defeats the slim design.
@@ -32,6 +32,9 @@ docker build -t chamilo-lms .
 
 # Override the LMS ref (tag or full 40-char SHA)
 docker build --build-arg CHAMILO_LMS_REF=v3.0.0 -t chamilo-lms .
+
+# Another PHP version (8.3 is the default, 8.4 is tested too)
+docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 
 # podman: docker format (or HEALTHCHECK is silently dropped), and --jobs 2 to
 # build the Node and PHP stages in parallel (docker does that by default)
@@ -59,6 +62,8 @@ CI runs them on every push and pull request.
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+
+PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
 ```
 
 `tests/install.sh` drives the web installer with a single POST to its last
@@ -146,6 +151,20 @@ Prefer a release **tag** for reproducible public builds; a moving SHA is fine
 for pinning "our exact current tree". The weekly `dep-drift` workflow opens
 this bump itself when a new stable release appears, after building the image
 and running both tests.
+
+## PHP versions
+
+CI builds and tests each version in the `matrix` of
+`.github/workflows/build.yml`. To change the **default**, update all of:
+`ARG PHP_VER` in the `Dockerfile`, the fallback in `docker-compose.yml`, the
+cache scope in `.github/workflows/dep-drift.yml`, and the docs (`README.md`,
+`SETUP.md`, `.env.example`, this file). Keep the default on a version
+Chamilo's own CI runs.
+
+PHP 8.5 needs two things first: Chamilo must update the locked packages that
+exclude it (Composer won't complain, because the LMS's `composer.json` sets
+`config.platform.php` to 8.3), and `opcache` must leave the
+`docker-php-ext-install` list, since 8.5 has it built in.
 
 ## Repo hygiene
 

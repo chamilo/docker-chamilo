@@ -13,7 +13,7 @@
 #     redis:7 are floating minors; `docker compose pull` already fetches the
 #     newest 11.x / 7.x each time, so there is no pin to bump and nothing to
 #     detect. (If you ever pin them to patch versions, add them below.)
-#   * the PHP base (FROM php:${PHP_VER}-fpm) — deliberately pinned to 8.3. A major
+#   * the PHP base (FROM php:${PHP_VER}-fpm) — deliberately defaults to 8.3. A major
 #     PHP jump is a human decision, so
 #     it is left out of the automation.
 #
@@ -142,7 +142,8 @@ jobs:
           tags: dep-drift-gate:${{ env.LATEST }}
           # Read-only use of build.yml's cache: the candidate ref misses the
           # source-dependent layers, but the base/extension layers still hit.
-          cache-from: type=gha
+          # The scope is the Dockerfile's default PHP_VER (one cache per version).
+          cache-from: type=gha,scope=php-8.3
 
       # Second half of the gate: the image must also start, serve, and install.
       - name: Smoke-test candidate image

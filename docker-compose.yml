@@ -1,6 +1,6 @@
 # Chamilo LMS — compose.
 #
-#   chamilo : the app (PHP 8.3-FPM + nginx, this repo's image) — HTTP on :80
+#   chamilo : the app (PHP-FPM + nginx, this repo's image) — HTTP on :80
 #   db      : MariaDB (LMS database)
 #   redis   : session/cache (optional; reachable on the compose network)
 #
@@ -9,7 +9,11 @@
 # committed in this file.
 services:
   chamilo:
-    build: .
+    build:
+      context: .
+      args:
+        # PHP version, optionally set in .env (8.3 or 8.4; see README.md).
+        PHP_VER: ${PHP_VER:-8.3}
     ports:
       - "80:80"
     environment:
