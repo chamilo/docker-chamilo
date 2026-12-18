@@ -53,11 +53,38 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 #   * build: the global CLI ini is -1 so `assets:install` (a child `php` boot
 #     of the Symfony kernel, which reads the ini) can't OOM on the 128M
 #     default. That line is required for the build.
-#   * runtime: the FPM `www` pool is bounded to 256M via php_admin_value — a
-#     per-pool directive that outranks the ini — so a web request can't
-#     allocate unboundedly. The -1 is NOT left in place for the web tier.
+#   * runtime: the FPM `www` pool defaults to 256M (php_value, which outranks
+#     the ini), so an ordinary web request can't allocate unboundedly. It is
+#     php_value, not php_admin_value, on purpose: the LMS raises the limit
+#     itself where it needs more (the installer sets -1, the updater 4G), and
+#     php_admin_value would block that — a fresh install then dies at 256M.
 RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini \
-    && echo "php_admin_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
+    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
+
+# Production PHP settings. The base image ships no php.ini at all, so PHP
+# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
+# from the upstream production ini, then apply the LMS's needs on top:
+#   * uploads: match nginx's client_max_body_size (64m), or large uploads
+#     fail in PHP even though nginx accepted them;
+#   * expose_php off: no X-Powered-By version banner;
+#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
+#     (every 2s): the installer and admin actions rewrite PHP files under
+#     var/cache, and a stale opcache would serve the old ones.
+RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
+    && { \
+         echo "upload_max_filesize = 64M"; \
+         echo "post_max_size = 64M"; \
+         echo "max_execution_time = 300"; \
+         echo "expose_php = Off"; \
+         echo "date.timezone = UTC"; \
+         echo "opcache.memory_consumption = 256"; \
+         echo "opcache.interned_strings_buffer = 32"; \
+         echo "opcache.max_accelerated_files = 20000"; \
+         echo "opcache.revalidate_freq = 2"; \
+       } > /usr/local/etc/php/conf.d/zz-chamilo.ini
+
+# Composer, from the official image (no installer piped into php).
+COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
 # Fetch the LMS source, install Composer deps, and chown — ONE layer.
 #
@@ -94,25 +121,27 @@ RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF
     && rm -f /tmp/lms.tar.gz \
     && rm -rf /app/lms-fetch /root/.cache \
     && cd /app/chamilo-lms \
-    && curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
     && composer install --no-interaction --optimize-autoloader \
     && composer install --no-interaction --no-dev --no-scripts --optimize-autoloader \
     && rm -rf /root/.composer /root/.cache/composer \
-    && chown -R www-data:www-data /app/chamilo-lms
+    && chown -R www-data:www-data /app/chamilo-lms \
+    && install -d -o www-data -g www-data /var/lib/chamilo
 
 WORKDIR /app/chamilo-lms
 
-# Start PHP-FPM (daemon) + nginx (foreground, PID 1) on container start.
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+# The entrypoint links the persistent state (/var/lib/chamilo — mount a
+# volume there) into the app tree, then runs the command. The default command,
+# `web`, runs PHP-FPM + nginx and stops the container if either one dies; any
+# other command runs as-is (e.g. `php bin/console ...`).
+COPY --chmod=0755 entrypoint.sh healthcheck.sh /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["web"]
 
 EXPOSE 80
 
-# Liveness probe: the web tier (nginx -> FPM) is up and answering HTTP.
-# Accepts ANY status code — a fresh LMS returns 5xx until the installer runs,
-# and that still means the container is alive and serving. Only a connection
-# failure (no response / FPM down) is "unhealthy". curl is already installed
-# (source fetch); --max-time caps the wait so a stuck FPM worker can't hang.
-HEALTHCHECK --start-period=15s --interval=30s --timeout=5s --retries=3 \
-  CMD ["sh", "-c", "curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1/ 2>/dev/null | grep -qE '^[0-9]{3}$'"]
+# Healthy = nginx answers and reaches PHP-FPM (see healthcheck.sh). Note:
+# podman ignores HEALTHCHECK when building in its default OCI format (use
+# `--format docker`); docker-compose.yml repeats the check, which works on
+# both.
+HEALTHCHECK --start-period=30s --interval=30s --timeout=10s --retries=3 \
+  CMD ["/usr/local/bin/healthcheck.sh"]

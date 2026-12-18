@@ -1,0 +1,87 @@
+#!/bin/bash
+# Smoke test for a built image: run it, check the web tier, the PHP settings,
+# the state volume, the command handling and the supervision.
+#
+#   tests/smoke.sh <image>          (docker or podman, whichever `docker` is)
+#
+# No database needed: an LMS that is not installed yet still has to redirect
+# to its installer, which proves nginx -> PHP-FPM -> Symfony works.
+set -euo pipefail
+
+IMAGE=${1:?usage: tests/smoke.sh <image>}
+NAME=chamilo-smoke-$$
+VOL=chamilo-smoke-$$
+PORT=${SMOKE_PORT:-18080}
+fails=0
+
+run()  { docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" \
+           -e APP_ENV=prod -e APP_DEBUG=0 -e APP_SECRET=smoke-test-secret-0123456789abcdef \
+           -v "$VOL:/var/lib/chamilo" "$IMAGE" "$@" >/dev/null; }
+cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; docker volume rm -f "$VOL" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+
+ok()   { echo "ok   - $1"; }
+bad()  { echo "FAIL - $1"; fails=$((fails + 1)); }
+check() { # check <description> <expected> <actual>
+    if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1: expected '$2', got '$3'"; fi
+}
+http() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://127.0.0.1:$PORT$1"; }
+in_app() { docker exec "$NAME" "$@"; }
+
+wait_healthy() {
+    for _ in $(seq 1 60); do
+        in_app /usr/local/bin/healthcheck.sh 2>/dev/null && return 0
+        sleep 1
+    done
+    return 1
+}
+
+# --- Web tier ----------------------------------------------------------------
+run
+if wait_healthy; then ok "healthcheck passes once started"; else bad "healthcheck never passed"; docker logs "$NAME" | tail -20; exit 1; fi
+
+check "/ redirects to the installer"      302 "$(http /)"
+check "installer page"                    200 "$(http /main/install/index.php)"
+check "static file"                       200 "$(http /favicon.ico)"
+check "dotfiles denied"                   403 "$(http /.env)"
+check "no X-Powered-By header"            "" "$(curl -sI "http://127.0.0.1:$PORT/" | grep -i '^x-powered-by' || true)"
+
+# --- PHP settings, as the web tier (FPM) sees them ---------------------------
+in_app sh -c 'echo "<?php foreach ([\"upload_max_filesize\",\"post_max_size\",\"display_errors\",\"memory_limit\"] as \$k) echo \$k, \"=\", ini_get(\$k), \"\n\";" > public/smoke-ini.php'
+ini=$(curl -s "http://127.0.0.1:$PORT/smoke-ini.php")
+in_app rm -f public/smoke-ini.php
+check "FPM upload_max_filesize" "upload_max_filesize=64M" "$(grep upload_max_filesize <<<"$ini")"
+check "FPM post_max_size"       "post_max_size=64M"       "$(grep post_max_size <<<"$ini")"
+check "FPM display_errors"      "display_errors="         "$(grep display_errors <<<"$ini")"
+check "FPM memory_limit"        "memory_limit=256M"       "$(grep memory_limit <<<"$ini")"
+
+# --- Persistent state ----------------------------------------------------------
+for p in .env config/jwt config/storage_keys config/settings_overrides.yaml var/upload var/themes var/log; do
+    check "$p links into the volume" "/var/lib/chamilo" "$(in_app readlink "/app/chamilo-lms/$p" | cut -d/ -f1-4)"
+done
+# The installer creates config/*.yaml through a dangling link: it must land on the volume.
+in_app su -s /bin/sh www-data -c 'php -r "file_put_contents(\"/app/chamilo-lms/config/plugin.yaml\", \"# smoke\n\");"'
+in_app su -s /bin/sh www-data -c 'echo "SMOKE_MARKER=1" >> /app/chamilo-lms/.env'
+docker rm -f "$NAME" >/dev/null
+run
+wait_healthy || true
+check ".env edits survive a new container"        1 "$(in_app grep -c '^SMOKE_MARKER=1' /app/chamilo-lms/.env)"
+check "installer-written yaml survives"           "# smoke" "$(in_app cat /app/chamilo-lms/config/plugin.yaml)"
+check "shipped themes seeded into the volume"     yes "$(in_app sh -c '[ -d /var/lib/chamilo/themes/chamilo ] && echo yes')"
+check "uploads writable by the FPM user"          ok "$(in_app su -s /bin/sh www-data -c 'touch /app/chamilo-lms/var/upload/.w && echo ok')"
+
+# --- Supervision: if PHP-FPM dies, the container must stop -------------------
+in_app sh -c 'kill $(cat /proc/[0-9]*/stat | awk "\$2==\"(php-fpm)\" && \$4==1 {print \$1}")'
+for _ in $(seq 1 20); do
+    [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = "false" ] && break
+    sleep 0.5
+done
+check "container stops when PHP-FPM dies" false "$(docker inspect -f '{{.State.Running}}' "$NAME")"
+docker rm -f "$NAME" >/dev/null
+
+# --- Other commands run instead of the web tier ------------------------------
+out=$(timeout 60 docker run --rm -v "$VOL:/var/lib/chamilo" "$IMAGE" php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null || true)
+check "custom command runs (php)" "8.3" "$out"
+
+echo
+if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; exit 1; fi

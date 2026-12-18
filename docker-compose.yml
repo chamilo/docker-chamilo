@@ -19,14 +19,30 @@ services:
       - DATABASE_USER=chamilo
       - DATABASE_PASSWORD=${DATABASE_PASSWORD:?required in .env}
       - APP_ENV=prod
+      - APP_DEBUG=0
       - APP_SECRET=${APP_SECRET:?required in .env}
+      # Behind a TLS-terminating reverse proxy, set TRUSTED_PROXIES in .env to
+      # the proxy's address (or PRIVATE_SUBNETS) so the app trusts its
+      # X-Forwarded-* headers and builds https:// links.
+      - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1}
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_healthy
+    # Everything the LMS writes at runtime: the installer's .env and config
+    # files, JWT keys, uploads, themes, logs (see entrypoint.sh). Back it up
+    # together with db_data.
     volumes:
-      - chamilo_data:/app/chamilo-lms/var
+      - chamilo_data:/var/lib/chamilo
+    # Same check as the image's HEALTHCHECK, declared here too because podman
+    # drops HEALTHCHECK from images built in its default OCI format.
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
 
   db:
@@ -39,11 +55,12 @@ services:
     volumes:
       - db_data:/var/lib/mysql
     # "ready to accept connections" — used by chamilo's depends_on
-    # (condition: service_healthy). mariadb:11 ships the client as
-    # `mariadb-admin` (not `mysqladmin`); -u root authenticates with
-    # MARIADB_ROOT_PASSWORD (supplied via .env).
+    # (condition: service_healthy). The image's own healthcheck.sh, not
+    # `mariadb-admin ping`: on first start the image runs a temporary server
+    # that answers ping but refuses network connections, so ping reports
+    # healthy before the app can connect. --connect waits for the real server.
     healthcheck:
-      test: ["CMD", "mariadb-admin", "ping", "-h", "localhost", "-u", "root", "-p${MARIADB_ROOT_PASSWORD:?required in .env}"]
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
       interval: 10s
       timeout: 5s
       retries: 10

@@ -10,3 +10,4 @@ tmp/
 # (the only files the build uses are Dockerfile + nginx.conf + entrypoint.sh).
 # Blanket pattern so any future .md is auto-excluded, no per-file list to keep.
 *.md
+tests/

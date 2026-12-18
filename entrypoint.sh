@@ -1,15 +1,114 @@
-#!/bin/sh
-# Single-container entrypoint: start PHP-FPM (background) then hand PID 1 to nginx.
-# nginx proxies PHP to FPM on 127.0.0.1:9000 (see nginx.conf).
-set -e
+#!/bin/bash
+# Container entrypoint.
+#
+# 1. Link the LMS's persistent state into the app tree (every start, any
+#    command), so `bin/console` sees the same .env, config and uploads as the
+#    web tier.
+# 2. With the default command (`web`): run PHP-FPM and nginx side by side and
+#    stop the container as soon as either one exits, so the restart policy can
+#    bring it back instead of leaving a container that answers only 502s.
+#    Any other command runs as-is: `docker run <image> php -v`.
+set -euo pipefail
 
-# The www pool (php:8.3-fpm default) listens on 9000.
-php-fpm &
+APP=/app/chamilo-lms
+STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
+
+# --- Persistent state -------------------------------------------------------
+#
+# Only what the LMS writes at runtime lives on the volume; the rest of the
+# tree (code, config/packages, var/templates, ...) stays in the image, so an
+# image upgrade really upgrades it.
+#
+#   .env                               written by the web installer
+#   config/{authentication,settings_overrides,plugin}.yaml
+#                                      written by the web installer
+#   config/jwt/                        JWT key pair (installer)
+#   config/storage_keys/               key files for external storage (admin)
+#   var/upload/                        uploaded files (Flysystem)
+#   var/themes/                        themes, incl. ones made by admins
+#   var/log/                           application logs
+
+# link_dir <path in app> <name in state dir>
+#   First start: the directory moves onto the volume. Later starts: files that
+#   a newer image ships and the volume lacks are added; files already on the
+#   volume are never overwritten (cp -n).
+link_dir() {
+    local src="$APP/$1" dst="$STATE/$2"
+    [ -L "$src" ] && return 0            # already linked (container restart)
+    mkdir -p "$dst"
+    if [ -d "$src" ]; then
+        cp -an "$src/." "$dst/"
+        rm -rf "$src"
+    fi
+    chown www-data:www-data "$dst"
+    ln -s "$dst" "$src"
+}
+
+# link_file <path in app> <name in state dir>
+#   First start: the image's copy (if any) seeds the volume. If neither has
+#   it, the link dangles until the installer writes through it; until then the
+#   app sees no file, exactly as without the volume.
+link_file() {
+    local src="$APP/$1" dst="$STATE/$2"
+    [ -L "$src" ] && return 0
+    if [ ! -e "$dst" ] && [ -e "$src" ]; then
+        cp -a "$src" "$dst"
+    fi
+    rm -f "$src"
+    ln -s "$dst" "$src"
+}
+
+mkdir -p "$STATE/config"
+chown www-data:www-data "$STATE" "$STATE/config"
+
+link_file .env                             .env
+link_file config/authentication.yaml       config/authentication.yaml
+link_file config/settings_overrides.yaml   config/settings_overrides.yaml
+link_file config/plugin.yaml               config/plugin.yaml
+link_dir  config/jwt                       config/jwt
+link_dir  config/storage_keys              config/storage_keys
+link_dir  var/upload                       upload
+link_dir  var/themes                       themes
+link_dir  var/log                          log
+
+# --- Run ---------------------------------------------------------------------
+
+if [ "${1:-web}" != "web" ]; then
+    exec "$@"
+fi
+
+php-fpm -F &
+fpm=$!
+nginx_pid=
+
+stop() {
+    # Graceful stop for both (QUIT), then wait for them to finish.
+    kill -QUIT "$fpm" ${nginx_pid:+"$nginx_pid"} 2>/dev/null || true
+    wait || true
+    exit 0
+}
+trap stop TERM INT QUIT
 
 # Wait until FPM accepts connections before nginx starts proxying to it.
-until php -r 'exit((@fsockopen("127.0.0.1",9000) !== false) ? 0 : 1);' 2>/dev/null; do
+for _ in $(seq 1 150); do
+    if php -r 'exit((@fsockopen("127.0.0.1", 9000) !== false) ? 0 : 1);' 2>/dev/null; then
+        break
+    fi
+    kill -0 "$fpm" 2>/dev/null || { echo "entrypoint: php-fpm exited during startup" >&2; exit 1; }
     sleep 0.2
 done
+php -r 'exit((@fsockopen("127.0.0.1", 9000) !== false) ? 0 : 1);' 2>/dev/null \
+    || { echo "entrypoint: php-fpm not listening on 127.0.0.1:9000 after 30s" >&2; exit 1; }
 
-# Hand PID 1 to nginx so SIGTERM/SIGQUIT reach it cleanly for graceful stop.
-exec nginx -g "daemon off;"
+nginx -g 'daemon off;' &
+nginx_pid=$!
+
+# Whichever exits first takes the container down with it (non-zero), so the
+# restart policy restarts the whole pair.
+set +e
+wait -n "$fpm" "$nginx_pid"
+code=$?
+echo "entrypoint: $( kill -0 "$fpm" 2>/dev/null && echo nginx || echo php-fpm ) exited (status $code); stopping" >&2
+kill -QUIT "$fpm" "$nginx_pid" 2>/dev/null
+wait
+exit $(( code == 0 ? 1 : code ))
