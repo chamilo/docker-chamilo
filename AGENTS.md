@@ -1,7 +1,7 @@
 # AGENTS.md
 
 Playbook for AI agents (and humans) working in this repo. Read this before
-touching the Dockerfile, compose, or LMS ref.
+touching the Dockerfile, compose, the entrypoint or the LMS ref.
 
 ## What this repo is
 
@@ -15,11 +15,14 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | Builds the image. Fetches LMS at `CHAMILO_LMS_REF`, installs deps + nginx, sets up FPM. |
+| `Dockerfile` | Two stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). Final (PHP-FPM): copies that tree in, installs Composer deps, nginx, PHP settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`. |
-| `entrypoint.sh` | Starts `php-fpm` (bg) then `exec nginx` (PID 1). |
+| `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
+| `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11) + `redis` (Redis 7). |
-| `.dockerignore` | Keeps the build context lean (docs, VCS, logs). |
+| `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
+| `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
+| `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
 ## Build
 
@@ -29,74 +32,117 @@ docker build -t chamilo-lms .
 
 # Override the LMS ref (tag or full 40-char SHA)
 docker build --build-arg CHAMILO_LMS_REF=v3.0.0 -t chamilo-lms .
+
+# podman: build in docker format, or HEALTHCHECK is silently dropped
+podman build --format docker -t chamilo-lms .
 ```
 
-Build is **slow the first time** (~88 MB source tarball + Composer fetch);
-later builds are cached. Use `podman` if that's the host runtime.
+The first build is **slow** (~10 min: source tarball, yarn + webpack, Composer);
+later builds are cached.
+
+## Test
+
+Run both after any change to the Dockerfile, entrypoint, nginx or PHP settings.
+CI runs them on every push and pull request.
+
+```bash
+tests/smoke.sh chamilo-lms     # ~1 min, no DB
+tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+```
+
+`tests/install.sh` drives the web installer with a single POST to its last
+step (`step6`, with `?running=1`). If an LMS upgrade renames the installer's
+form fields, it fails at "installer finished": compare against
+`public/main/install/index.php`.
 
 ## Run
 
 ```bash
+cp .env.example .env
 docker compose up -d --build
 # → http://localhost/  (first-run installer)
 ```
 
-Verify the wiring is live (no DB yet, so expect the installer / a Symfony
-error page — that **proves** nginx → FPM → PHP is connected):
+Compose names the container `<project>-chamilo-1` (e.g.
+`docker-chamilo-chamilo-1`), so address it through compose:
 
 ```bash
-curl -s -o /dev/null -w "%{http_code}\n" http://localhost/   # 200/3xx/5xx = wired
-docker exec chamilo php -r 'exit((@fsockopen("127.0.0.1",9000)!==false)?0:1);' && echo "FPM up"
-docker exec chamilo nginx -t   # vhost is valid
+docker compose ps                                  # health of all three services
+docker compose exec chamilo /usr/local/bin/healthcheck.sh && echo healthy
+docker compose exec chamilo nginx -t               # vhost is valid
+docker compose run --rm chamilo php bin/console list   # any command instead of the web tier
 ```
 
 ## Gotchas (do not re-learn these the hard way)
 
-1. **`memory_limit` OOM — split by context.** Symfony's `assets:install`
-   post-install script boots the kernel in a child `php` process and
-   exhausts PHP's 128 M default. The Dockerfile writes `memory_limit=-1` to
-   `/usr/local/etc/php/conf.d/zz-memory.ini` **for the build** — the child reads
-   the ini, and if you override memory the build OOMs in
-   `PhpConfigReferenceDumpPass`. It **also** bounds the runtime FPM `www` pool
-   to `256M` via `php_admin_value[memory_limit]` appended to
-   `/usr/local/etc/php-fpm.d/www.conf` — a per-pool directive that outranks the
-   ini — so a web request can't allocate unboundedly. **Do not remove either
-   part:** the build needs the `-1` ini, and the pool limit is what keeps the
-   runtime from running unlimited.
-2. **Nested `.git` bloat.** The old approach copied the LMS tree (with its
-   1.2 GiB `.git`) into the image. This repo fetches a **tarball** (no `.git`),
-   so the image is ~1.2 GB. If you ever add a `COPY` of a source tree, you
-   **must** `.dockerignore` the nested `.git`.
-3. **Env var names.** The app reads **`DATABASE_*`** (see `.env.dist` of the
-   LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. Renaming
-   these breaks the DB connection. The 4 sensitive values
-   (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`, `MARIADB_PASSWORD`,
-   `APP_SECRET`) are read from a gitignored `.env` (template in `.env.example`);
-   the compose uses `${VAR:?required in .env}`, so a missing value fails at
-   parse time. **Do not commit `.env` or hard-code the values back into
-   `docker-compose.yml`.** The `.env` mechanism (not a native `secrets:`
-   block) is the portable choice because the `mariadb:11` image reads
-   `MARIADB_ROOT_PASSWORD` from env, not from a Docker secret file.
-4. **FPM is on `9000`, nginx on `80`.** nginx proxies `.php` to
-   `127.0.0.1:9000`. If you change the FPM port, update **both**
-   `nginx.conf` (`fastcgi_pass`) and the `entrypoint.sh` readiness check.
-5. **`entrypoint.sh` runs as root** (the image default). It must start FPM
-   before nginx or early requests 502. The readiness loop uses PHP's
-   `fsockopen` (no extra tools needed).
-6. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
-   it (reverse proxy / load balancer) for production.
+1. **The front-end must be built.** The LMS's yarn + webpack build produces
+   `public/build/`. The installer works without it, so an image without it
+   looks fine — until an install finishes and every page returns 500
+   ("Could not find the entrypoints file from Webpack"). Only
+   `tests/install.sh` catches this. The Node stage needs corepack (Node ≤ 24)
+   and git (the LMS's `yarn.lock` may contain git dependencies), hence the full
+   `node` image, not `-slim`.
+2. **`memory_limit` — split by context.** For the **build**,
+   `zz-memory.ini` sets `-1`: Composer's `assets:install` script boots the
+   Symfony kernel in a child `php`, which OOMs in `PhpConfigReferenceDumpPass`
+   at the 128M default. At **runtime**, the FPM pool sets
+   `php_value[memory_limit] = 256M` (it outranks the ini). It must be
+   `php_value`, **not** `php_admin_value`: the installer raises its own limit
+   with `ini_set('memory_limit', -1)` and the updater asks for 4G;
+   `php_admin_value` blocks that and a fresh install dies at 256M.
+3. **Persistent state lives in `/var/lib/chamilo`, nothing else.** The
+   entrypoint links exactly what the LMS writes at runtime into that volume:
+   `.env`, `config/{authentication,settings_overrides,plugin}.yaml`,
+   `config/jwt/`, `config/storage_keys/`, `var/upload/`, `var/themes/`,
+   `var/log/`. Everything else — code, the rest of `config/` and `var/`,
+   `var/cache` — stays in the image so that an upgrade really upgrades it.
+   Don't mount all of `var/` or `config/`: a named volume freezes the files it
+   was first seeded with. If a new LMS version writes somewhere new at
+   runtime, add it to the `link_file`/`link_dir` list in `entrypoint.sh`.
+4. **One RUN for copy + Composer + chown.** `chown -R` on files written in an
+   *earlier* layer makes overlayfs copy every file up, adding a ~600 MB
+   phantom layer. The final stage therefore copies the source in through a
+   `RUN --mount=type=bind,from=assets` (not a `COPY`) inside the same RUN that
+   installs Composer deps and chowns. Don't split it.
+5. **Env var names.** The app reads **`DATABASE_*`** (see `.env.dist` of the
+   LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. The 4
+   sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
+   `MARIADB_PASSWORD`, `APP_SECRET`) are read from a gitignored `.env`
+   (template in `.env.example`) via `${VAR:?required in .env}`, so a missing
+   value fails at parse time. **Do not commit `.env` or hard-code the values
+   back into `docker-compose.yml`.** Real environment variables override the
+   `.env` the installer writes, so compose's values win.
+6. **FPM is on `9000`, nginx on `80`.** If you change the FPM port, update
+   **both** `nginx.conf` (`fastcgi_pass`) and the readiness check in
+   `entrypoint.sh`.
+7. **The entrypoint runs as root** (it creates the links and fixes volume
+   ownership); FPM workers run as `www-data`, which owns the app tree and the
+   volume. Files created by hand as root under the volume will not be writable
+   by the LMS.
+8. **MariaDB's first start.** The image initialises the database with a
+   temporary server that answers `mariadb-admin ping` but refuses network
+   connections. Wait with the image's `healthcheck.sh --connect
+   --innodb_initialized` (as compose does), not with ping.
+9. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
+   it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
+   the app trusts `X-Forwarded-Proto` and builds `https://` links.
 
 ## Releasing a new LMS version
 
 Change **one** thing — the `CHAMILO_LMS_REF` build arg in the `Dockerfile`
-(to a tag like `v3.0.2` or a full commit SHA), commit, and rebuild. Prefer a
-release **tag** for reproducible public builds; a moving SHA is fine for
-pinning "our exact current tree".
+(to a tag like `v3.0.2` or a full commit SHA), run both test scripts, commit.
+Prefer a release **tag** for reproducible public builds; a moving SHA is fine
+for pinning "our exact current tree". The weekly `dep-drift` workflow opens
+this bump itself when a new stable release appears, after building the image
+and running both tests.
 
 ## Repo hygiene
 
-- Keep it **slim**: no LMS source, no `vendor/`, no build artifacts.
-- Keep `.dockerignore` covering `.git`, `.github`, `*.log`, `tmp/`, and a
-  blanket `*.md` for the docs (they're for humans, not the build).
+- Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
+  artifacts.
+- Keep `.dockerignore` covering `.git`, `.github`, `*.log`, `tmp/`, `tests/`,
+  and a blanket `*.md` for the docs (they're for humans, not the build).
 - The old `000-default.conf` (Apache vhost) was removed — this image is
   nginx + FPM, not Apache mod_php. Don't reintroduce Apache.
+- Commits to chamilo/docker-chamilo must be **signed** (verified signatures
+  are required to merge).
