@@ -25,6 +25,6 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
-    labels:
-      - "dependencies"
-      - "github-actions"
+    # No `labels:` here on purpose: with none set, Dependabot applies its
+    # default labels and creates them if missing, while custom labels must
+    # already exist in the repo or they are silently dropped.

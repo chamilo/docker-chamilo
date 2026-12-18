@@ -2,8 +2,9 @@
 #
 # This is a docker-only repo — the only build that matters is the image, built
 # with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG). This job
-# runs that exact build on push and on manual dispatch, catching the two
-# breakages this image is prone to instead of finding them at release time:
+# runs that exact build on push, on pull requests and on manual dispatch, then
+# smoke-tests the result, catching breakages instead of finding them at
+# release time. The build alone catches:
 #   * the `assets:install` memory OOM (see the memory_limit note in the
 #     Dockerfile), and
 #   * a broken source fetch (pinned ref no longer present upstream).
@@ -17,6 +18,9 @@ name: build
 
 on:
   push:
+  # Pull requests from forks: a push to a fork runs CI in the fork, not here,
+  # so without this trigger an outside PR would show no build check at all.
+  pull_request:
   workflow_dispatch:
 
 # Cancel in-progress runs when a new commit lands on the same branch.
@@ -50,3 +54,8 @@ jobs:
           context: .
           load: true
           tags: chamilo-lms-ci:ci
+
+      # The image must also start and serve: web tier, PHP settings, the state
+      # volume, command handling and supervision (see tests/smoke.sh).
+      - name: Smoke test
+        run: tests/smoke.sh chamilo-lms-ci:ci

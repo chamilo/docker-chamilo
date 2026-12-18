@@ -23,12 +23,16 @@
 #
 #   The PR is FAIL-CLOSED: before it opens, this workflow builds the image at
 #   the candidate ref (the exact build from build.yml, via docker/build-
-#   push-action). A PR is opened only if that build succeeds. If it fails, NO
-#   PR is opened and the drift Issue records the failure instead — so a large
-#   LMS jump (the pin can be many commits behind the latest tag) never lands as
-#   a red PR you have to close. It is OPENED, not merged: a maintainer reviews
-#   the one-line diff and merges. The PR's own push re-runs build.yml as a
-#   second gate.
+#   push-action) and runs tests/smoke.sh against it. A PR is opened only if
+#   both pass. If either fails, NO PR is opened and the drift Issue records
+#   the failure instead — so a large LMS jump (the pin can be many commits
+#   behind the latest tag) never lands as a red PR you have to close. It is
+#   OPENED, not merged: a maintainer reviews the one-line diff and merges.
+#
+#   A push or PR made with GITHUB_TOKEN does not trigger other workflows, so
+#   build.yml would not run on the bump PR by itself. This workflow starts it
+#   explicitly (`gh workflow run`, which GITHUB_TOKEN may do), so the PR still
+#   gets its own build check on the bumped commit.
 #
 #   The Issue is opened only when there is drift (a PR was opened, or the build
 #   gate failed). When the pin already equals the latest stable tag it is a
@@ -40,12 +44,12 @@
 # `gh api` for the release/compare lookups, `gh pr` to dedup/open the PR, and
 # the `JasonEtco/create-an-issue` action to file the weekly drift-report Issue
 # (and the build-FAILED Issue) from a committed template in
-# `.github/ISSUE_TEMPLATE/`. Git is the repo's own (the one-line Dockerfile
+# `.github/dep-drift/`. Git is the repo's own (the one-line Dockerfile
 # edit + push). No hand-rolled curl/jq, no embedded JS, no `gh issue`.
 #
 # The Issue path uses a GitHub Action, not `gh`, because `gh issue create`
 # inside a workflow is the documented anti-pattern for exactly this: a
-# template file (`.github/ISSUE_TEMPLATE/dep-drift-report.md`) plus the
+# template file (`.github/dep-drift/dep-drift-report.md`) plus the
 # create-an-issue action gives a version-controlled, diffable Issue body,
 # and the action dedups by exact title on open Issues (update_existing: false
 # = "skip if one is already open"), which is the same no-duplicate behaviour
@@ -68,6 +72,7 @@ on:
 # required) because we target the repo the workflow runs in — which is why it
 # works in the fork today and would work in upstream if copied there later.
 permissions:
+  actions: write        # start build.yml on the bump branch (see above)
   contents: write
   issues: write
   pull-requests: write
@@ -119,13 +124,15 @@ jobs:
       # Identical build to build.yml (same action, same pinning), but with the
       # candidate ref as a build-arg. A failure here means NO PR is opened.
       #
-      # NOTE: the gate conditions use `steps.gate.result` — the standard
-      # Actions step-status context (success/failure/cancelled/skipped). When
-      # DRIFT=false the gate is skipped, so result=='skipped' and neither
-      # downstream step runs.
+      # continue-on-error keeps the job going when the build fails, so the
+      # "build FAILED" Issue step below can still run (a plain `if:` is skipped
+      # after a failed step). The steps below test `steps.<id>.outcome`, which
+      # is the real result (success/failure) before continue-on-error applies;
+      # when DRIFT=false these steps are skipped and no downstream step runs.
       - name: Build-gate at candidate ref
         id: gate
         if: env.DRIFT == 'true'
+        continue-on-error: true
         uses: docker/build-push-action@v7.4.0
         with:
           context: .
@@ -134,15 +141,33 @@ jobs:
             CHAMILO_LMS_REF=${{ env.LATEST }}
           tags: dep-drift-gate:${{ env.LATEST }}
 
+      # Second half of the gate: the image must also start and serve.
+      - name: Smoke-test candidate image
+        id: smoke
+        if: env.DRIFT == 'true' && steps.gate.outcome == 'success'
+        continue-on-error: true
+        run: tests/smoke.sh "dep-drift-gate:${LATEST}"
+
+      # The Issues below are labelled; make sure the labels exist (no-op if
+      # they do), so filing never fails on a fresh repo.
+      - name: Ensure labels exist
+        if: env.DRIFT == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh label create automation   --force --color ededed --description "Opened by a workflow"
+          gh label create dep-drift    --force --color 0e8a16 --description "Weekly LMS dependency drift report"
+          gh label create build-failed --force --color d93f0b --description "dep-drift build gate failed"
+
       # Build failed: NO PR. File a build-FAILED drift Issue from the template.
       # The create-an-issue action dedups by exact title on open Issues
       # (update_existing: false -> skip if one is already open), so a re-run
       # for the same ref is a no-op — same as the old `gh issue list | grep`.
       - name: File drift Issue (build FAILED — no PR opened)
-        if: env.DRIFT == 'true' && steps.gate.result == 'failure'
+        if: env.DRIFT == 'true' && (steps.gate.outcome == 'failure' || steps.smoke.outcome == 'failure')
         uses: JasonEtco/create-an-issue@v2.9.2
         with:
-          filename: .github/ISSUE_TEMPLATE/dep-drift-failed.md
+          filename: .github/dep-drift/dep-drift-failed.md
           update_existing: false
         env:
           # {{ env.LATEST }} in the template resolves to this (GITHUB_ENV).
@@ -151,7 +176,7 @@ jobs:
       # Build succeeded: open the one-line bump PR (dedup by branch), then file
       # the weekly drift report Issue (dedup by from->to pair).
       - name: Open bump PR + file drift Issue
-        if: env.DRIFT == 'true' && steps.gate.result == 'success'
+        if: env.DRIFT == 'true' && steps.smoke.outcome == 'success'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CUR: ${{ env.CUR }}
@@ -174,11 +199,14 @@ jobs:
             git -c user.name="$BOT_NAME" -c user.email="$BOT_EMAIL" \
               commit -m "$TITLE_PR" \
               -m "Bumps the pinned ${LMS_REPO} ref from ${CUR} to the latest stable release ${LATEST} (one-line, fail-closed: this run built the image at ${LATEST} before opening)."
-            # Push with GITHUB_TOKEN (contents:write -> fresh-branch push to THIS repo is allowed).
-            git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/$(gh repo view --json nameWithOwner -q .nameWithOwner).git"
-            git push -u origin "$BRANCH"
+            # actions/checkout left GITHUB_TOKEN configured for pushes to this
+            # repo (contents: write). --force: a branch left over from a closed
+            # bump PR for the same ref is the bot's own; replace it.
+            git push --force -u origin "$BRANCH"
             # `--head` skips any fork/push prompt (the branch is already pushed).
-            gh pr create --head "$BRANCH" --title "$TITLE_PR" --body "Bumps the pinned CHAMILO_LMS_REF from ${CUR} to the latest stable release ${LATEST}. Opened automatically by the weekly dep-drift workflow, which built the image at ${LATEST} before opening it (fail-closed). The push re-runs build.yml as a second gate. Review the one-line diff; no auto-merge."
+            gh pr create --head "$BRANCH" --title "$TITLE_PR" --body "Bumps the pinned CHAMILO_LMS_REF from ${CUR} to the latest stable release ${LATEST}. Opened automatically by the weekly dep-drift workflow, which built the image at ${LATEST} before opening it (fail-closed). Review the one-line diff; no auto-merge."
+            # GITHUB_TOKEN pushes don't trigger workflows: start the build check explicitly.
+            gh workflow run build.yml --ref "$BRANCH"
           else
             echo "An open PR for ${BRANCH} already exists; not opening a duplicate."
           fi
@@ -193,10 +221,10 @@ jobs:
       # open Issues (update_existing: false -> skip), so a re-run for the
       # same pair is a no-op — same as the old `gh issue list | grep`.
       - name: File drift report Issue
-        if: env.DRIFT == 'true' && steps.gate.result == 'success'
+        if: env.DRIFT == 'true' && steps.smoke.outcome == 'success'
         uses: JasonEtco/create-an-issue@v2.9.2
         with:
-          filename: .github/ISSUE_TEMPLATE/dep-drift-report.md
+          filename: .github/dep-drift/dep-drift-report.md
           update_existing: false
         env:
           # {{ env.CUR/LATEST/AHEAD }} in the template resolve to these.

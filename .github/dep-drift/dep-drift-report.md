@@ -9,7 +9,7 @@ Weekly dep-drift report.
 
 - Current pin: `{{ env.CUR }}`
 - Latest stable: `{{ env.LATEST }}` ({{ env.AHEAD }} commits ahead)
-- Build-gate: **PASSED** at `{{ env.LATEST }}`; a bump PR was opened (or is already open).
+- Build-gate (build + smoke test): **PASSED** at `{{ env.LATEST }}`; a bump PR was opened (or is already open).
 
 The change is the linked PR (one-line Dockerfile diff). Not auto-merged.
 
