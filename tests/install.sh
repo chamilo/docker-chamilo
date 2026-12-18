@@ -1,0 +1,103 @@
+#!/bin/bash
+# End-to-end test: install the LMS with its web installer against a real
+# MariaDB, check that pages render, then replace the container (same volume)
+# and check that the installation is still there.
+#
+#   tests/install.sh <image>          (docker or podman, whichever `docker` is)
+#
+# The installer is driven with one POST to its final step (`step6`): the
+# installer turns every POSTed field into a variable, and `?running=1` makes it
+# use them. If a future LMS release renames those fields, this test fails at
+# "installer finished" — check public/main/install/index.php for the new names.
+set -euo pipefail
+
+IMAGE=${1:?usage: tests/install.sh <image>}
+ID=chamilo-install-$$
+NET=$ID-net DB=$ID-db APP=$ID-app VOL=$ID-state
+PORT=${INSTALL_PORT:-18081}
+URL="http://127.0.0.1:$PORT"
+WORK=$(mktemp -d)
+fails=0
+
+cleanup() {
+    docker rm -f "$APP" "$DB" >/dev/null 2>&1 || true
+    docker volume rm -f "$VOL" >/dev/null 2>&1 || true
+    docker network rm "$NET" >/dev/null 2>&1 || true
+    rm -rf "$WORK"
+}
+trap cleanup EXIT
+
+ok()  { echo "ok   - $1"; }
+bad() { echo "FAIL - $1"; fails=$((fails + 1)); }
+check() { if [ "$2" = "$3" ]; then ok "$1 ($3)"; else bad "$1: expected '$2', got '$3'"; fi; }
+http() { curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$URL$1"; }
+title() { python3 -c 'import re,sys,html; m=re.search(r"<title>(.*?)</title>", sys.stdin.read(), re.S); print(html.unescape(m.group(1)).strip()[:200] if m else "")'; }
+
+start_app() {
+    docker run -d --name "$APP" --network "$NET" -p "127.0.0.1:$PORT:80" \
+        -e DATABASE_HOST="$DB" -e DATABASE_PORT=3306 -e DATABASE_NAME=chamilo \
+        -e DATABASE_USER=chamilo -e DATABASE_PASSWORD=install-test \
+        -e APP_ENV=prod -e APP_DEBUG=0 -e APP_SECRET=install-test-secret-0123456789abcdef \
+        -v "$VOL:/var/lib/chamilo" "$IMAGE" >/dev/null
+    for _ in $(seq 1 60); do
+        docker exec "$APP" /usr/local/bin/healthcheck.sh >/dev/null 2>&1 && return 0
+        sleep 1
+    done
+    echo "app never became healthy"; docker logs "$APP" 2>&1 | tail -20; return 1
+}
+
+docker network create "$NET" >/dev/null
+docker run -d --name "$DB" --network "$NET" \
+    -e MARIADB_ROOT_PASSWORD=install-test-root -e MARIADB_DATABASE=chamilo \
+    -e MARIADB_USER=chamilo -e MARIADB_PASSWORD=install-test \
+    docker.io/library/mariadb:11 >/dev/null
+# --connect: the image's first-start temporary server answers ping but not TCP.
+for _ in $(seq 1 60); do
+    docker exec "$DB" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+    sleep 2
+done
+start_app
+
+# --- Install -------------------------------------------------------------------
+check "fresh site redirects to the installer" 302 "$(http /)"
+curl -s -c "$WORK/jar" -b "$WORK/jar" -o /dev/null "$URL/main/install/index.php"
+code=$(curl -s -c "$WORK/jar" -b "$WORK/jar" -o "$WORK/install.html" -w '%{http_code}' --max-time 900 \
+    "$URL/main/install/index.php?running=1" \
+    --data-urlencode step6=1 --data-urlencode installType=new \
+    --data-urlencode dbHostForm="$DB" --data-urlencode dbPortForm=3306 \
+    --data-urlencode dbUsernameForm=chamilo --data-urlencode dbPassForm=install-test \
+    --data-urlencode dbNameForm=chamilo --data-urlencode urlForm="$URL/" \
+    --data-urlencode emailForm=admin@example.test --data-urlencode loginForm=admin \
+    --data-urlencode passForm=Install-Test-Admin-1 --data-urlencode adminFirstName=Ad \
+    --data-urlencode adminLastName=Min --data-urlencode adminPhoneForm=000 \
+    --data-urlencode languageForm=english --data-urlencode campusForm=Test \
+    --data-urlencode institutionForm=Test --data-urlencode institutionUrlForm=https://example.test \
+    --data-urlencode encryptPassForm=bcrypt --data-urlencode allowSelfReg=1 \
+    --data-urlencode allowSelfRegProf=1 --data-urlencode installationProfile=)
+if [ "$code" = 200 ] && docker exec "$APP" grep -q "^APP_INSTALLED='1'" /app/chamilo-lms/.env; then
+    ok "installer finished"
+else
+    bad "installer finished: HTTP $code — $(title < "$WORK/install.html")"
+    docker logs "$APP" 2>&1 | grep "PHP message" | tail -5
+    exit 1
+fi
+
+# --- Installed site renders ------------------------------------------------------
+verify_site() { # verify_site <label>
+    check "$1: home page"  200 "$(http /)"
+    check "$1: login page" 200 "$(http /login)"
+    local js
+    js=$(curl -s --max-time 30 "$URL/build/entrypoints.json" | python3 -c 'import json,sys; e=json.load(sys.stdin)["entrypoints"]; print(next(f for v in e.values() for f in v.get("js", [])))' 2>/dev/null || true)
+    if [ -n "$js" ]; then check "$1: built JS asset" 200 "$(http "$js")"; else bad "$1: built JS asset: no entrypoints.json"; fi
+}
+verify_site "installed"
+
+# --- A new container keeps the installation --------------------------------------
+docker rm -f "$APP" >/dev/null
+start_app
+verify_site "new container"
+check "new container: .env still says installed" 1 "$(docker exec "$APP" grep -c "^APP_INSTALLED='1'" /app/chamilo-lms/.env)"
+check "new container: JWT keys kept" yes "$(docker exec "$APP" sh -c '[ -s config/jwt/private.pem ] && echo yes')"
+
+echo
+if [ "$fails" -eq 0 ]; then echo "install: all checks passed"; else echo "install: $fails check(s) failed"; exit 1; fi

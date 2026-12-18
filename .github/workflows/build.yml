@@ -2,21 +2,31 @@
 #
 # This is a docker-only repo — the only build that matters is the image, built
 # with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG). This job
-# runs that exact build on push and on manual dispatch, catching the two
-# breakages this image is prone to instead of finding them at release time:
+# runs that exact build on push, on pull requests and on manual dispatch, then
+# smoke-tests the result, catching breakages instead of finding them at
+# release time. The build alone catches:
 #   * the `assets:install` memory OOM (see the memory_limit note in the
 #     Dockerfile), and
 #   * a broken source fetch (pinned ref no longer present upstream).
 #
 # Cost: GitHub-hosted runners are free and unmetered for public repositories,
 # so this is not metered against the free plan (the 2,000-min/500 MB quota
-# applies only to private repos). The only real cost is build time per push;
-# the LMS fetch + Composer step is the slow part and is not cached between
-# runs, so each green build takes a few minutes.
+# applies only to private repos). The only real cost is build time per run:
+# ~15 min cold (the Node front-end build is most of it), a few minutes when
+# the layer cache hits (see cache-from/cache-to below).
 name: build
 
+# Docs-only changes (*.md, incl. the dep-drift issue templates) can't affect
+# the image: skip the run. Safe because no check is required for merging; if
+# this check ever becomes required, drop paths-ignore (a skipped required check
+# blocks the merge).
 on:
   push:
+    paths-ignore: ["**.md"]
+  # Pull requests from forks: a push to a fork runs CI in the fork, not here,
+  # so without this trigger an outside PR would show no build check at all.
+  pull_request:
+    paths-ignore: ["**.md"]
   workflow_dispatch:
 
 # Cancel in-progress runs when a new commit lands on the same branch.
@@ -50,3 +60,28 @@ jobs:
           context: .
           load: true
           tags: chamilo-lms-ci:ci
+          # Layer cache in the GitHub Actions cache. mode=max also stores the
+          # assets (Node) stage, the slowest part. A run that doesn't change
+          # CHAMILO_LMS_REF, the PHP/Node versions or the extension list then
+          # reuses the Node build, the extensions and the Composer layer (the
+          # Dockerfile keeps often-edited files after that layer). A new
+          # php:8.3-fpm or node:24 base image release still means a full
+          # rebuild of that stage.
+          #
+          # Disk: the Actions cache is capped at 10 GB per repo (LRU, entries
+          # unused for 7 days are dropped) and one mode=max entry is ~1.5-2 GB.
+          # So only pushes to master WRITE it; PRs (incl. from forks) and other
+          # branches only READ master's entry. Otherwise each PR branch would
+          # store its own copy and a few open PRs could evict master's.
+          cache-from: type=gha
+          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master') && 'type=gha,mode=max' || '' }}
+
+      # The image must also start and serve: web tier, PHP settings, the state
+      # volume, command handling and supervision (see tests/smoke.sh).
+      - name: Smoke test
+        run: tests/smoke.sh chamilo-lms-ci:ci
+
+      # Full install against MariaDB, pages render, and the install survives a
+      # new container (see tests/install.sh).
+      - name: Install test
+        run: tests/install.sh chamilo-lms-ci:ci

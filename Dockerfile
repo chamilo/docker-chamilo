@@ -3,15 +3,45 @@
 # Slim / docker-only image: the LMS source is NOT vendored into this repo.
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
+#
+# Two stages:
+#   assets : Node — fetch the source at the pinned ref and build the front-end
+#            (webpack Encore -> public/build/). Without it every page of an
+#            installed LMS fails ("entrypoints.json does not exist").
+#   final  : PHP-FPM + nginx — the built source + Composer dependencies.
 ARG PHP_VER=8.3
-FROM php:${PHP_VER}-fpm
+# Node major for the asset build. Must ship corepack (Node <= 24), which runs
+# the yarn version the LMS pins (packageManager in its package.json).
+ARG NODE_VER=24
 
 # Pinned ref of chamilo/chamilo-lms. Bump to release a new LMS version.
 # Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA.
 ARG CHAMILO_LMS_REF=v3.0.2
 
+# --- assets -------------------------------------------------------------------
+# The full node image (not -slim): it has curl for the fetch and git, which
+# yarn needs for the git dependencies the LMS's yarn.lock may contain. Only
+# the built tree leaves this stage, so its size doesn't matter.
+FROM docker.io/library/node:${NODE_VER} AS assets
+ARG CHAMILO_LMS_REF
+WORKDIR /src
+# The tarball has one top-level dir (chamilo-lms-<ref>); strip it so the path
+# is the same for a tag or a full SHA. Same steps as the LMS's own CI:
+# corepack + `yarn install` + `encore production`. node_modules and the yarn
+# cache are build-only: dropped before the tree is handed to the final stage.
+RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF}.tar.gz" \
+      | tar -xz --strip-components=1 \
+    && corepack enable \
+    && yarn install --immutable \
+    && NODE_OPTIONS=--max-old-space-size=4096 yarn run encore production \
+    && test -f public/build/entrypoints.json \
+    && rm -rf node_modules .yarn/cache /root/.cache /root/.yarn
+
+# --- final --------------------------------------------------------------------
+FROM php:${PHP_VER}-fpm
+
 # System packages + PHP extensions the LMS needs.
-#   curl/ca-certificates : fetch the pinned source; Composer zip dists (TLS)
+#   curl/ca-certificates : Composer zip dists (TLS); the healthcheck
 #   nginx               : serves the LMS over HTTP (front controller -> FPM)
 # git is intentionally omitted — every Composer dependency in composer.lock
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
@@ -43,27 +73,31 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-enable redis \
     && rm -rf /var/lib/apt/lists/*
 
-# Web tier: drop the stock default vhost, install ours (listens on :80,
-# proxies .php to PHP-FPM at 127.0.0.1:9000, docroot /app/chamilo-lms/public).
+# Layer order matters for build caching: everything above the big source +
+# Composer RUN below must change only when the LMS ref, the PHP version or
+# the extension list changes. Files edited often (nginx.conf, PHP runtime
+# settings, entrypoint, healthcheck) go AFTER it, so editing them rebuilds a
+# few small layers instead of re-running Composer (and, with no cache hit
+# on the assets stage, the whole front-end build).
+
+# Web tier: drop the stock default vhost (ours is added further down).
 RUN rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/www/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# PHP memory limit, split by context:
-#   * build: the global CLI ini is -1 so `assets:install` (a child `php` boot
-#     of the Symfony kernel, which reads the ini) can't OOM on the 128M
-#     default. That line is required for the build.
-#   * runtime: the FPM `www` pool is bounded to 256M via php_admin_value — a
-#     per-pool directive that outranks the ini — so a web request can't
-#     allocate unboundedly. The -1 is NOT left in place for the web tier.
-RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini \
-    && echo "php_admin_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
+# Build-time PHP memory limit: the global ini is -1 so `assets:install` (a
+# child `php` boot of the Symfony kernel, which reads the ini) can't OOM on
+# the 128M default. Required for the build; the runtime limit for web
+# requests is set on the FPM pool further down.
+RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini
 
-# Fetch the LMS source, install Composer deps, and chown — ONE layer.
+# Composer, from the official image (no installer piped into php).
+COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
+
+# Copy in the source (with its built assets) from the assets stage, install
+# Composer deps, and chown — ONE layer.
 #
-# Fetch: build-time, not vendored. The tarball extracts to a single top-level
-# dir (chamilo-lms-<ref>); rename it to /app/chamilo-lms so the path is stable
-# for a tag or a full SHA.
+# Copy: through a read-only bind mount of the assets stage, rather than a
+# COPY, so the files are written in this same layer (see "DO NOT split" below).
 #
 # Composer: two steps, one run —
 #   1. full install (dev + prod) — runs `assets:install` (a dev-env kernel
@@ -85,34 +119,68 @@ RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini \
 # is duplicated into the upper layer before its metadata changes — which adds
 # a ~600 MB phantom layer (image went 1.2 GB -> 1.83 GB when this was split).
 # In ONE layer the chown acts on in-layer files: no copy-up.
-# (No real caching is lost: a ref change rebuilds all three of these steps
-# today anyway, so the work is identical — only the layer count differs.)
-RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF}.tar.gz" -o /tmp/lms.tar.gz \
-    && mkdir -p /app/lms-fetch \
-    && tar -xzf /tmp/lms.tar.gz -C /app/lms-fetch \
-    && mv /app/lms-fetch/chamilo-lms-* /app/chamilo-lms \
-    && rm -f /tmp/lms.tar.gz \
-    && rm -rf /app/lms-fetch /root/.cache \
+# (No real caching is lost: a ref change rebuilds all of these steps anyway,
+# so the work is identical — only the layer count differs.)
+RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
+    mkdir -p /app \
+    && cp -a /mnt/lms /app/chamilo-lms \
     && cd /app/chamilo-lms \
-    && curl -sS https://getcomposer.org/installer | php -- --install-dir=/usr/local/bin --filename=composer \
     && composer install --no-interaction --optimize-autoloader \
     && composer install --no-interaction --no-dev --no-scripts --optimize-autoloader \
     && rm -rf /root/.composer /root/.cache/composer \
-    && chown -R www-data:www-data /app/chamilo-lms
+    && chown -R www-data:www-data /app/chamilo-lms \
+    && install -d -o www-data -g www-data /var/lib/chamilo
 
 WORKDIR /app/chamilo-lms
 
-# Start PHP-FPM (daemon) + nginx (foreground, PID 1) on container start.
-COPY --chmod=0755 entrypoint.sh /usr/local/bin/entrypoint.sh
+# --- Runtime configuration (cheap layers; see the note on layer order) -------
+
+# The vhost: listens on :80, proxies .php to PHP-FPM at 127.0.0.1:9000,
+# docroot /app/chamilo-lms/public.
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+# Production PHP settings. The base image ships no php.ini at all, so PHP
+# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
+# from the upstream production ini, then apply the LMS's needs on top:
+#   * uploads: match nginx's client_max_body_size (64m), or large uploads
+#     fail in PHP even though nginx accepted them;
+#   * expose_php off: no X-Powered-By version banner;
+#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
+#     (every 2s): the installer and admin actions rewrite PHP files under
+#     var/cache, and a stale opcache would serve the old ones.
+# Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
+# outranks the ini's build-time -1), so an ordinary web request can't
+# allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
+# LMS raises the limit itself where it needs more (the installer sets -1, the
+# updater 4G), and php_admin_value would block that — a fresh install then
+# dies at 256M.
+RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
+    && { \
+         echo "upload_max_filesize = 64M"; \
+         echo "post_max_size = 64M"; \
+         echo "max_execution_time = 300"; \
+         echo "expose_php = Off"; \
+         echo "date.timezone = UTC"; \
+         echo "opcache.memory_consumption = 256"; \
+         echo "opcache.interned_strings_buffer = 32"; \
+         echo "opcache.max_accelerated_files = 20000"; \
+         echo "opcache.revalidate_freq = 2"; \
+       } > /usr/local/etc/php/conf.d/zz-chamilo.ini \
+    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
+
+# The entrypoint links the persistent state (/var/lib/chamilo — mount a
+# volume there) into the app tree, then runs the command. The default command,
+# `web`, runs PHP-FPM + nginx and stops the container if either one dies; any
+# other command runs as-is (e.g. `php bin/console ...`).
+COPY --chmod=0755 entrypoint.sh healthcheck.sh /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["nginx", "-g", "daemon off;"]
+CMD ["web"]
 
 EXPOSE 80
 
-# Liveness probe: the web tier (nginx -> FPM) is up and answering HTTP.
-# Accepts ANY status code — a fresh LMS returns 5xx until the installer runs,
-# and that still means the container is alive and serving. Only a connection
-# failure (no response / FPM down) is "unhealthy". curl is already installed
-# (source fetch); --max-time caps the wait so a stuck FPM worker can't hang.
-HEALTHCHECK --start-period=15s --interval=30s --timeout=5s --retries=3 \
-  CMD ["sh", "-c", "curl -s --max-time 5 -o /dev/null -w '%{http_code}' http://127.0.0.1/ 2>/dev/null | grep -qE '^[0-9]{3}$'"]
+# Healthy = nginx answers and reaches PHP-FPM (see healthcheck.sh). Note:
+# podman ignores HEALTHCHECK when building in its default OCI format (use
+# `--format docker`); docker-compose.yml repeats the check, which works on
+# both.
+HEALTHCHECK --start-period=30s --interval=30s --timeout=10s --retries=3 \
+  CMD ["/usr/local/bin/healthcheck.sh"]
