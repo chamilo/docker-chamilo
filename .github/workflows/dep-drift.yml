@@ -9,9 +9,9 @@
 #     Dockerfile at build time. We track it against the latest stable release
 #     tag of chamilo/chamilo-lms — NOT master, so public builds stay
 #     reproducible.
-#   * docker-compose.yml images — NOT managed here on purpose. mariadb:11 and
-#     redis:7 are floating minors; `docker compose pull` already fetches the
-#     newest 11.x / 7.x each time, so there is no pin to bump and nothing to
+#   * docker-compose.yml images — NOT managed here on purpose. mariadb:11 is
+#     a floating minor; `docker compose pull` already fetches the
+#     newest 11.x each time, so there is no pin to bump and nothing to
 #     detect. (If you ever pin them to patch versions, add them below.)
 #   * the PHP base (FROM php:${PHP_VER}-fpm) — deliberately defaults to 8.3. A major
 #     PHP jump is a human decision, so

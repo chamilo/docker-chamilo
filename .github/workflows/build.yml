@@ -38,6 +38,9 @@ jobs:
   docker-build:
     name: Build image (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    # 8.5 and 8.6 are experimental: Chamilo ships its vendor/ locked for 8.3
+    # (config.platform.php), so a failure there is information, not a blocker.
+    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       # Let the other version finish: it shows whether a failure is PHP-specific.
       fail-fast: false
@@ -45,6 +48,11 @@ jobs:
         # The versions the README lists as tested. Must include the
         # Dockerfile's default PHP_VER, which is what dep-drift.yml builds.
         php: ["8.3", "8.4"]
+        include:
+          - php: "8.5"
+            experimental: true
+          - php: "8.6"
+            experimental: true
     # A full build from scratch (LMS tarball + Composer) can exceed the
     # default 1h job timeout on a cold cache; give it headroom.
     timeout-minutes: 90

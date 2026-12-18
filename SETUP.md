@@ -31,15 +31,14 @@ image keeps the installation. Back up `chamilo_data` together with
 # 1. Provide a local .env (gitignored; template in .env.example)
 cp .env.example .env
 
-# 2. Start the full stack (app + MariaDB + Redis)
+# 2. Start the full stack (app + MariaDB)
 docker compose up -d --build
 ```
 
-This starts three services (see `docker-compose.yml`):
+This starts two services (see `docker-compose.yml`):
 
 - `chamilo` — the app (HTTP :80)
 - `db` — MariaDB 11
-- `redis` — Redis 7 (sessions/cache)
 
 Then open **http://localhost/** — the LMS **first-run installer** walks you
 through creating the database, the admin account, and completing the install.

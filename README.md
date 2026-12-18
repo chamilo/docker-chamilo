@@ -28,7 +28,7 @@ The container runs two processes:
 # 1. Provide a local .env (gitignored; template in .env.example)
 cp .env.example .env
 
-# 2. Build the image and start the full stack (app + MariaDB + Redis)
+# 2. Build the image and start the full stack (app + MariaDB)
 docker compose up -d --build
 
 # Open the LMS
@@ -73,7 +73,8 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 |-----|----------------------|--------|
 | 8.3 | end of 2027 | Default. The version Chamilo's own CI runs. Tested here on every change. |
 | 8.4 | end of 2028 | Tested here on every change. Chamilo lists it as supported, but its own CI does not run it yet (as of v3.0.2). |
-| 8.5 | end of 2029 | Not available yet: two packages locked by Chamilo v3.0.2 exclude it (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+| 8.5 | end of 2029 | Experimental: built and tested in CI, but failures don't block changes. Chamilo is packaged and locked for PHP 8.3, and two locked packages exclude 8.5 (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+| 8.6 | — | Experimental, same as 8.5. |
 
 Chamilo 3 needs PHP 8.3 or later.
 
@@ -91,7 +92,6 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 
 - A MariaDB/MySQL database (provided by `docker-compose.yml` as the `db` service)
 - Port 80 (HTTP)
-- Optional: Redis for sessions/caching (provided as the `redis` service)
 
 ## Tests
 
