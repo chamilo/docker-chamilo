@@ -27,6 +27,7 @@ STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
 #   var/upload/                        uploaded files (Flysystem)
 #   var/themes/                        themes, incl. ones made by admins
 #   var/log/                           application logs
+#   var/data/                          the database file, with SQLite
 
 # link_dir <path in app> <name in state dir>
 #   First start: the directory moves onto the volume. Later starts: files that
@@ -70,6 +71,7 @@ link_dir  config/storage_keys              config/storage_keys
 link_dir  var/upload                       upload
 link_dir  var/themes                       themes
 link_dir  var/log                          log
+link_dir  var/data                         data
 
 # --- Run ---------------------------------------------------------------------
 
