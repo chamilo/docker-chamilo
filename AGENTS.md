@@ -62,6 +62,7 @@ CI runs them on every push and pull request.
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+tests/install.sh chamilo-lms mysql   # or postgres, sqlite (LMS master only, beta)
 
 PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
 ```
@@ -110,7 +111,7 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    entrypoint links exactly what the LMS writes at runtime into that volume:
    `.env`, `config/{authentication,settings_overrides,plugin}.yaml`,
    `config/jwt/`, `config/storage_keys/`, `var/upload/`, `var/themes/`,
-   `var/log/`. Everything else — code, the rest of `config/` and `var/`,
+   `var/log/`, `var/data/` (SQLite). Everything else — code, the rest of `config/` and `var/`,
    `var/cache` — stays in the image so that an upgrade really upgrades it.
    Don't mount all of `var/` or `config/`: a named volume freezes the files it
    was first seeded with. If a new LMS version writes somewhere new at

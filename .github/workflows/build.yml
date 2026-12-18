@@ -105,3 +105,9 @@ jobs:
       # new container (see tests/install.sh).
       - name: Install test
         run: tests/install.sh chamilo-lms-ci:ci
+
+      # MySQL too, with one PHP version only: the engine and the PHP version are
+      # independent. postgres and sqlite need an LMS release that supports them.
+      - name: Install test (MySQL)
+        if: matrix.php == '8.3'
+        run: tests/install.sh chamilo-lms-ci:ci mysql
