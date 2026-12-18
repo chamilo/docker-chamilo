@@ -140,6 +140,9 @@ jobs:
           build-args: |
             CHAMILO_LMS_REF=${{ env.LATEST }}
           tags: dep-drift-gate:${{ env.LATEST }}
+          # Read-only use of build.yml's cache: the candidate ref misses the
+          # source-dependent layers, but the base/extension layers still hit.
+          cache-from: type=gha
 
       # Second half of the gate: the image must also start, serve, and install.
       - name: Smoke-test candidate image

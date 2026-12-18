@@ -105,6 +105,7 @@ unchanged.
 - **`memory_limit` OOM during build** — the Dockerfile sets
   `memory_limit=-1`; if you override it, `assets:install` will OOM on the
   128 M default.
-- **Slow first build** (~10 min) — the source is downloaded at build time
-  (~88 MB tarball), the front-end is built with yarn + webpack, and Composer
-  deps are fetched; subsequent builds are cached.
+- **Slow first build** (~6 min; ~9 with podman unless you pass `--jobs 2`)
+  — the source is downloaded at build time (~88 MB tarball), the front-end
+  is built with yarn + webpack, and Composer deps are fetched. Later builds
+  reuse cached layers unless the LMS version changes.

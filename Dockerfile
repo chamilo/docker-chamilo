@@ -73,45 +73,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && docker-php-ext-enable redis \
     && rm -rf /var/lib/apt/lists/*
 
-# Web tier: drop the stock default vhost, install ours (listens on :80,
-# proxies .php to PHP-FPM at 127.0.0.1:9000, docroot /app/chamilo-lms/public).
+# Layer order matters for build caching: everything above the big source +
+# Composer RUN below must change only when the LMS ref, the PHP version or
+# the extension list changes. Files edited often (nginx.conf, PHP runtime
+# settings, entrypoint, healthcheck) go AFTER it, so editing them rebuilds a
+# few small layers instead of re-running Composer (and, with no cache hit
+# on the assets stage, the whole front-end build).
+
+# Web tier: drop the stock default vhost (ours is added further down).
 RUN rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/www/html
-COPY nginx.conf /etc/nginx/conf.d/default.conf
 
-# PHP memory limit, split by context:
-#   * build: the global CLI ini is -1 so `assets:install` (a child `php` boot
-#     of the Symfony kernel, which reads the ini) can't OOM on the 128M
-#     default. That line is required for the build.
-#   * runtime: the FPM `www` pool defaults to 256M (php_value, which outranks
-#     the ini), so an ordinary web request can't allocate unboundedly. It is
-#     php_value, not php_admin_value, on purpose: the LMS raises the limit
-#     itself where it needs more (the installer sets -1, the updater 4G), and
-#     php_admin_value would block that — a fresh install then dies at 256M.
-RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini \
-    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
-
-# Production PHP settings. The base image ships no php.ini at all, so PHP
-# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
-# from the upstream production ini, then apply the LMS's needs on top:
-#   * uploads: match nginx's client_max_body_size (64m), or large uploads
-#     fail in PHP even though nginx accepted them;
-#   * expose_php off: no X-Powered-By version banner;
-#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
-#     (every 2s): the installer and admin actions rewrite PHP files under
-#     var/cache, and a stale opcache would serve the old ones.
-RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
-    && { \
-         echo "upload_max_filesize = 64M"; \
-         echo "post_max_size = 64M"; \
-         echo "max_execution_time = 300"; \
-         echo "expose_php = Off"; \
-         echo "date.timezone = UTC"; \
-         echo "opcache.memory_consumption = 256"; \
-         echo "opcache.interned_strings_buffer = 32"; \
-         echo "opcache.max_accelerated_files = 20000"; \
-         echo "opcache.revalidate_freq = 2"; \
-       } > /usr/local/etc/php/conf.d/zz-chamilo.ini
+# Build-time PHP memory limit: the global ini is -1 so `assets:install` (a
+# child `php` boot of the Symfony kernel, which reads the ini) can't OOM on
+# the 128M default. Required for the build; the runtime limit for web
+# requests is set on the FPM pool further down.
+RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini
 
 # Composer, from the official image (no installer piped into php).
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
@@ -155,6 +132,41 @@ RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
     && install -d -o www-data -g www-data /var/lib/chamilo
 
 WORKDIR /app/chamilo-lms
+
+# --- Runtime configuration (cheap layers; see the note on layer order) -------
+
+# The vhost: listens on :80, proxies .php to PHP-FPM at 127.0.0.1:9000,
+# docroot /app/chamilo-lms/public.
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+# Production PHP settings. The base image ships no php.ini at all, so PHP
+# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
+# from the upstream production ini, then apply the LMS's needs on top:
+#   * uploads: match nginx's client_max_body_size (64m), or large uploads
+#     fail in PHP even though nginx accepted them;
+#   * expose_php off: no X-Powered-By version banner;
+#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
+#     (every 2s): the installer and admin actions rewrite PHP files under
+#     var/cache, and a stale opcache would serve the old ones.
+# Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
+# outranks the ini's build-time -1), so an ordinary web request can't
+# allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
+# LMS raises the limit itself where it needs more (the installer sets -1, the
+# updater 4G), and php_admin_value would block that — a fresh install then
+# dies at 256M.
+RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
+    && { \
+         echo "upload_max_filesize = 64M"; \
+         echo "post_max_size = 64M"; \
+         echo "max_execution_time = 300"; \
+         echo "expose_php = Off"; \
+         echo "date.timezone = UTC"; \
+         echo "opcache.memory_consumption = 256"; \
+         echo "opcache.interned_strings_buffer = 32"; \
+         echo "opcache.max_accelerated_files = 20000"; \
+         echo "opcache.revalidate_freq = 2"; \
+       } > /usr/local/etc/php/conf.d/zz-chamilo.ini \
+    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
 
 # The entrypoint links the persistent state (/var/lib/chamilo — mount a
 # volume there) into the app tree, then runs the command. The default command,

@@ -33,12 +33,23 @@ docker build -t chamilo-lms .
 # Override the LMS ref (tag or full 40-char SHA)
 docker build --build-arg CHAMILO_LMS_REF=v3.0.0 -t chamilo-lms .
 
-# podman: build in docker format, or HEALTHCHECK is silently dropped
-podman build --format docker -t chamilo-lms .
+# podman: docker format (or HEALTHCHECK is silently dropped), and --jobs 2 to
+# build the Node and PHP stages in parallel (docker does that by default)
+podman build --format docker --jobs 2 -t chamilo-lms .
 ```
 
-The first build is **slow** (~10 min: source tarball, yarn + webpack, Composer);
-later builds are cached.
+A cold build takes ~6 min with docker or `podman --jobs 2` (~9 min with
+plain podman); the Node front-end build is the bulk of it. After that:
+
+- Editing `nginx.conf`, the PHP runtime settings, `entrypoint.sh` or
+  `healthcheck.sh` rebuilds only small layers (seconds): the Dockerfile keeps
+  them **after** the Composer layer. Keep it that way — anything added above
+  that layer invalidates the Node build and Composer on every edit.
+- Changing `CHAMILO_LMS_REF` reruns the Node and Composer steps (~5-6 min).
+  Build cache mounts for the yarn/Composer downloads were measured and left
+  out: ~45 s saved per LMS version change, for ~660 MB of permanent cache.
+- CI keeps its layer cache in the GitHub Actions cache (`cache-from/to:
+  type=gha`).
 
 ## Test
 
