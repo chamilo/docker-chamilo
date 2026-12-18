@@ -20,7 +20,7 @@ WORK=$(mktemp -d)
 fails=0
 
 cleanup() {
-    docker rm -f "$APP" "$DB" >/dev/null 2>&1 || true
+    docker rm -f -v "$APP" "$DB" >/dev/null 2>&1 || true
     docker volume rm -f "$VOL" >/dev/null 2>&1 || true
     docker network rm "$NET" >/dev/null 2>&1 || true
     rm -rf "$WORK"
