@@ -52,7 +52,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 # PHP memory limit, split by context:
 #   * build: the global CLI ini is -1 so `assets:install` (a child `php` boot
 #     of the Symfony kernel, which reads the ini) can't OOM on the 128M
-#     default. That line is required for the build (see AGENTS.md gotcha #1).
+#     default. That line is required for the build.
 #   * runtime: the FPM `www` pool is bounded to 256M via php_admin_value — a
 #     per-pool directive that outranks the ini — so a web request can't
 #     allocate unboundedly. The -1 is NOT left in place for the web tier.
