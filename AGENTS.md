@@ -19,7 +19,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
-| `docker-compose.yml` | `chamilo` + `db` (MariaDB 11) + `redis` (Redis 7). |
+| `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
@@ -161,10 +161,14 @@ cache scope in `.github/workflows/dep-drift.yml`, and the docs (`README.md`,
 `SETUP.md`, `.env.example`, this file). Keep the default on a version
 Chamilo's own CI runs.
 
-PHP 8.5 needs two things first: Chamilo must update the locked packages that
-exclude it (Composer won't complain, because the LMS's `composer.json` sets
-`config.platform.php` to 8.3), and `opcache` must leave the
-`docker-php-ext-install` list, since 8.5 has it built in.
+PHP 8.5 and 8.6 are experimental matrix entries (`continue-on-error`).
+Chamilo is packaged and locked for PHP 8.3; Composer doesn't complain on
+newer PHP because the LMS's `composer.json` sets `config.platform.php` to 8.3,
+so what the tests check is that the 8.3-locked code runs on the newer
+runtime. The Dockerfile skips the `opcache` extension from 8.5 (built into
+core). The `php:8.6-fpm` image is ZTS and ships no `pecl`, which is one more
+reason the image no longer installs the Redis extension (Chamilo doesn't
+need it).
 
 ## Repo hygiene
 
