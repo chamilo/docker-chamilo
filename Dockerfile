@@ -8,7 +8,7 @@ FROM php:${PHP_VER}-fpm
 
 # Pinned ref of chamilo/chamilo-lms. Bump to release a new LMS version.
 # Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA.
-ARG CHAMILO_LMS_REF=v3.0.1
+ARG CHAMILO_LMS_REF=v3.0.2
 
 # System packages + PHP extensions the LMS needs.
 #   curl/ca-certificates : fetch the pinned source; Composer zip dists (TLS)
