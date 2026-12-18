@@ -1,10 +1,10 @@
 # CI: the image must build.
 #
 # This is a docker-only repo — the only build that matters is the image, built
-# with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG). This job
-# runs that exact build on push, on pull requests and on manual dispatch, then
-# smoke-tests the result, catching breakages instead of finding them at
-# release time. The build alone catches:
+# with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG), once per
+# tested PHP version. This job runs on push, on pull requests and on manual
+# dispatch, then smoke-tests the result, catching breakages instead of finding
+# them at release time. The build alone catches:
 #   * the `assets:install` memory OOM (see the memory_limit note in the
 #     Dockerfile), and
 #   * a broken source fetch (pinned ref no longer present upstream).
@@ -36,8 +36,15 @@ concurrency:
 
 jobs:
   docker-build:
-    name: Build image
+    name: Build image (PHP ${{ matrix.php }})
     runs-on: ubuntu-latest
+    strategy:
+      # Let the other version finish: it shows whether a failure is PHP-specific.
+      fail-fast: false
+      matrix:
+        # The versions the README lists as tested. Must include the
+        # Dockerfile's default PHP_VER, which is what dep-drift.yml builds.
+        php: ["8.3", "8.4"]
     # A full build from scratch (LMS tarball + Composer) can exceed the
     # default 1h job timeout on a cold cache; give it headroom.
     timeout-minutes: 90
@@ -50,8 +57,8 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v4.4.1
 
-      # Build (and load locally) with the repo's own pinned ref — no
-      # build-arg override, so CI exercises exactly what a real build ships.
+      # Build (and load locally) with the repo's own pinned LMS ref — only the
+      # PHP version is overridden, so CI exercises what a real build ships.
       # load: true materialises the final image (no registry push); the build
       # itself is the assertion — a fetch or OOM failure fails the step.
       - name: Build image
@@ -59,26 +66,31 @@ jobs:
         with:
           context: .
           load: true
+          build-args: |
+            PHP_VER=${{ matrix.php }}
           tags: chamilo-lms-ci:ci
           # Layer cache in the GitHub Actions cache. mode=max also stores the
           # assets (Node) stage, the slowest part. A run that doesn't change
           # CHAMILO_LMS_REF, the PHP/Node versions or the extension list then
           # reuses the Node build, the extensions and the Composer layer (the
           # Dockerfile keeps often-edited files after that layer). A new
-          # php:8.3-fpm or node:24 base image release still means a full
+          # php:*-fpm or node:24 base image release still means a full
           # rebuild of that stage.
           #
           # Disk: the Actions cache is capped at 10 GB per repo (LRU, entries
-          # unused for 7 days are dropped) and one mode=max entry is ~1.5-2 GB.
+          # unused for 7 days are dropped) and one mode=max entry is ~1.5-2 GB;
+          # there is one per PHP version (scope), so they don't overwrite each other.
           # So only pushes to master WRITE it; PRs (incl. from forks) and other
           # branches only READ master's entry. Otherwise each PR branch would
           # store its own copy and a few open PRs could evict master's.
-          cache-from: type=gha
-          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master') && 'type=gha,mode=max' || '' }}
+          cache-from: type=gha,scope=php-${{ matrix.php }}
+          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master') && format('type=gha,mode=max,scope=php-{0}', matrix.php) || '' }}
 
       # The image must also start and serve: web tier, PHP settings, the state
       # volume, command handling and supervision (see tests/smoke.sh).
       - name: Smoke test
+        env:
+          PHP_VER: ${{ matrix.php }}
         run: tests/smoke.sh chamilo-lms-ci:ci
 
       # Full install against MariaDB, pages render, and the install survives a

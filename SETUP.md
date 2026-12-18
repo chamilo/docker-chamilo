@@ -4,7 +4,7 @@ First-run and production notes for the `docker-chamilo` image.
 
 ## What's in the image
 
-- **PHP 8.3-FPM** (the `www` pool on `127.0.0.1:9000`)
+- **PHP-FPM**, 8.3 by default (the `www` pool on `127.0.0.1:9000`)
 - **nginx** (HTTP on `:80`) — the web tier
 - The **Chamilo LMS** source, fetched at build time at a pinned ref
   (`CHAMILO_LMS_REF` in the `Dockerfile`)
@@ -78,6 +78,17 @@ For an existing database, point `DATABASE_*` at it instead.
 - Pin `CHAMILO_LMS_REF` to a release tag (not a moving SHA) for
   reproducible builds.
 - Consider `APP_ENV=prod` (default) and disabling the debug error handler.
+
+## Choosing the PHP version
+
+PHP 8.3 is the default; 8.4 is tested too. Set it in `.env`, then rebuild:
+
+```bash
+echo 'PHP_VER=8.4' >> .env
+docker compose up -d --build
+```
+
+The installation is kept. See the README for the status of each version.
 
 ## Releasing a new LMS version
 

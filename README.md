@@ -2,7 +2,7 @@
 
 Single-container Docker image for the [Chamilo LMS](https://www.chamilo.org).
 
-This image bundles **PHP 8.3-FPM** and **nginx** in one container and serves the
+This image bundles **PHP-FPM** (8.3 by default) and **nginx** in one container and serves the
 LMS over HTTP on port **80** (nginx → PHP-FPM on `127.0.0.1:9000`).
 
 ## How it works
@@ -60,6 +60,23 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 > so a missing value fails at parse time instead of silently using a weak
 > default.
 
+## Choosing the PHP version
+
+The image uses PHP 8.3 by default. To use another version, set `PHP_VER` in
+`.env` and run `docker compose up -d --build`, or without compose:
+
+```bash
+docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
+```
+
+| PHP | Security fixes until | Status |
+|-----|----------------------|--------|
+| 8.3 | end of 2027 | Default. The version Chamilo's own CI runs. Tested here on every change. |
+| 8.4 | end of 2028 | Tested here on every change. Chamilo lists it as supported, but its own CI does not run it yet (as of v3.0.2). |
+| 8.5 | end of 2029 | Not available yet: two packages locked by Chamilo v3.0.2 exclude it (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+
+Chamilo 3 needs PHP 8.3 or later.
+
 ## Releasing a new LMS version
 
 The version is pinned in one place — the `CHAMILO_LMS_REF` build arg in the
@@ -82,11 +99,13 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 web tier, PHP settings, the state volume, command handling and supervision.
 `tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
 checks that pages render, and checks that a new container keeps the
-installation. CI runs both on every push and pull request.
+installation. CI runs both on every push and pull request,
+for each tested PHP version. For an image built with a non-default version,
+run `PHP_VER=8.4 tests/smoke.sh <image>`.
 
 ## Image size
 
-~1.3 GB (LMS source + built front-end assets + prod-only vendor + PHP 8.3 +
+~1.3 GB (LMS source + built front-end assets + prod-only vendor + PHP +
 nginx). Node and `node_modules` stay in the build stage. Dev-only Composer
 packages are stripped at build time (see the
 Dockerfile's two-step `composer install`), and the nested `.git` of the LMS
