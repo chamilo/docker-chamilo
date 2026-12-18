@@ -119,7 +119,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    *earlier* layer makes overlayfs copy every file up, adding a ~600 MB
    phantom layer. The final stage therefore copies the source in through a
    `RUN --mount=type=bind,from=assets` (not a `COPY`) inside the same RUN that
-   installs Composer deps and chowns. Don't split it.
+   installs Composer deps and chowns. Don't split it. The `ARG` lines just above
+   it look unused but must stay: podman doesn't notice that the mounted stage
+   changed, and would reuse the layer with the previous LMS version.
 5. **Env var names.** The app reads **`DATABASE_*`** (see `.env.dist` of the
    LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. The 4
    sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
@@ -130,7 +132,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    `.env` the installer writes, so compose's values win.
 6. **FPM is on `9000`, nginx on `80`.** If you change the FPM port, update
    **both** `nginx.conf` (`fastcgi_pass`) and the readiness check in
-   `entrypoint.sh`.
+   `entrypoint.sh`. Keep `fastcgi_read_timeout` (300s) in `nginx.conf`: the
+   installer fills the database in one request, and nginx's default of 60s
+   ends it with a 504 on a slow server.
 7. **The entrypoint runs as root** (it creates the links and fixes volume
    ownership); FPM workers run as `www-data`, which owns the app tree and the
    volume. Files created by hand as root under the volume will not be writable
