@@ -3,15 +3,45 @@
 # Slim / docker-only image: the LMS source is NOT vendored into this repo.
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
+#
+# Two stages:
+#   assets : Node — fetch the source at the pinned ref and build the front-end
+#            (webpack Encore -> public/build/). Without it every page of an
+#            installed LMS fails ("entrypoints.json does not exist").
+#   final  : PHP-FPM + nginx — the built source + Composer dependencies.
 ARG PHP_VER=8.3
-FROM php:${PHP_VER}-fpm
+# Node major for the asset build. Must ship corepack (Node <= 24), which runs
+# the yarn version the LMS pins (packageManager in its package.json).
+ARG NODE_VER=24
 
 # Pinned ref of chamilo/chamilo-lms. Bump to release a new LMS version.
 # Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA.
 ARG CHAMILO_LMS_REF=v3.0.2
 
+# --- assets -------------------------------------------------------------------
+# The full node image (not -slim): it has curl for the fetch and git, which
+# yarn needs for the git dependencies the LMS's yarn.lock may contain. Only
+# the built tree leaves this stage, so its size doesn't matter.
+FROM docker.io/library/node:${NODE_VER} AS assets
+ARG CHAMILO_LMS_REF
+WORKDIR /src
+# The tarball has one top-level dir (chamilo-lms-<ref>); strip it so the path
+# is the same for a tag or a full SHA. Same steps as the LMS's own CI:
+# corepack + `yarn install` + `encore production`. node_modules and the yarn
+# cache are build-only: dropped before the tree is handed to the final stage.
+RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF}.tar.gz" \
+      | tar -xz --strip-components=1 \
+    && corepack enable \
+    && yarn install --immutable \
+    && NODE_OPTIONS=--max-old-space-size=4096 yarn run encore production \
+    && test -f public/build/entrypoints.json \
+    && rm -rf node_modules .yarn/cache /root/.cache /root/.yarn
+
+# --- final --------------------------------------------------------------------
+FROM php:${PHP_VER}-fpm
+
 # System packages + PHP extensions the LMS needs.
-#   curl/ca-certificates : fetch the pinned source; Composer zip dists (TLS)
+#   curl/ca-certificates : Composer zip dists (TLS); the healthcheck
 #   nginx               : serves the LMS over HTTP (front controller -> FPM)
 # git is intentionally omitted — every Composer dependency in composer.lock
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
@@ -86,11 +116,11 @@ RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
 # Composer, from the official image (no installer piped into php).
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
 
-# Fetch the LMS source, install Composer deps, and chown — ONE layer.
+# Copy in the source (with its built assets) from the assets stage, install
+# Composer deps, and chown — ONE layer.
 #
-# Fetch: build-time, not vendored. The tarball extracts to a single top-level
-# dir (chamilo-lms-<ref>); rename it to /app/chamilo-lms so the path is stable
-# for a tag or a full SHA.
+# Copy: through a read-only bind mount of the assets stage, rather than a
+# COPY, so the files are written in this same layer (see "DO NOT split" below).
 #
 # Composer: two steps, one run —
 #   1. full install (dev + prod) — runs `assets:install` (a dev-env kernel
@@ -112,14 +142,11 @@ COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/compos
 # is duplicated into the upper layer before its metadata changes — which adds
 # a ~600 MB phantom layer (image went 1.2 GB -> 1.83 GB when this was split).
 # In ONE layer the chown acts on in-layer files: no copy-up.
-# (No real caching is lost: a ref change rebuilds all three of these steps
-# today anyway, so the work is identical — only the layer count differs.)
-RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF}.tar.gz" -o /tmp/lms.tar.gz \
-    && mkdir -p /app/lms-fetch \
-    && tar -xzf /tmp/lms.tar.gz -C /app/lms-fetch \
-    && mv /app/lms-fetch/chamilo-lms-* /app/chamilo-lms \
-    && rm -f /tmp/lms.tar.gz \
-    && rm -rf /app/lms-fetch /root/.cache \
+# (No real caching is lost: a ref change rebuilds all of these steps anyway,
+# so the work is identical — only the layer count differs.)
+RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
+    mkdir -p /app \
+    && cp -a /mnt/lms /app/chamilo-lms \
     && cd /app/chamilo-lms \
     && composer install --no-interaction --optimize-autoloader \
     && composer install --no-interaction --no-dev --no-scripts --optimize-autoloader \

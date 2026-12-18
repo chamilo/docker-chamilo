@@ -59,3 +59,8 @@ jobs:
       # volume, command handling and supervision (see tests/smoke.sh).
       - name: Smoke test
         run: tests/smoke.sh chamilo-lms-ci:ci
+
+      # Full install against MariaDB, pages render, and the install survives a
+      # new container (see tests/install.sh).
+      - name: Install test
+        run: tests/install.sh chamilo-lms-ci:ci

@@ -10,9 +10,10 @@ LMS over HTTP on port **80** (nginx → PHP-FPM on `127.0.0.1:9000`).
 The repo is **docker-only**: the LMS source is *not* vendored here. At build
 time the `Dockerfile` downloads the LMS at a **pinned ref** of
 [`chamilo/chamilo-lms`](https://github.com/chamilo/chamilo-lms) (a tag or a
-full commit SHA, set by the `CHAMILO_LMS_REF` build arg) and installs its
-Composer dependencies. The image is therefore fully reproducible, and this
-repo stays small.
+full commit SHA, set by the `CHAMILO_LMS_REF` build arg), builds its
+front-end assets (yarn + webpack Encore, in a separate Node build stage) and
+installs its Composer dependencies. The image is therefore fully
+reproducible, and this repo stays small.
 
 The container runs two processes:
 
@@ -75,10 +76,19 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 - Port 80 (HTTP)
 - Optional: Redis for sessions/caching (provided as the `redis` service)
 
+## Tests
+
+`tests/smoke.sh <image>` runs a built image without a database and checks the
+web tier, PHP settings, the state volume, command handling and supervision.
+`tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
+checks that pages render, and checks that a new container keeps the
+installation. CI runs both on every push and pull request.
+
 ## Image size
 
-~1.2 GB after the source fetch (LMS source + prod-only vendor + PHP 8.3 +
-nginx). Dev-only Composer packages are stripped at build time (see the
+~1.3 GB (LMS source + built front-end assets + prod-only vendor + PHP 8.3 +
+nginx). Node and `node_modules` stay in the build stage. Dev-only Composer
+packages are stripped at build time (see the
 Dockerfile's two-step `composer install`), and the nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous
 approach is gone.

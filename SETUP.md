@@ -8,6 +8,7 @@ First-run and production notes for the `docker-chamilo` image.
 - **nginx** (HTTP on `:80`) — the web tier
 - The **Chamilo LMS** source, fetched at build time at a pinned ref
   (`CHAMILO_LMS_REF` in the `Dockerfile`)
+- The LMS front-end assets (`public/build/`), built at image build time
 - Composer dependencies + the Symfony `assets:install` step, already run
 
 The container starts both PHP-FPM and nginx via `entrypoint.sh`, and stops
@@ -104,5 +105,6 @@ unchanged.
 - **`memory_limit` OOM during build** — the Dockerfile sets
   `memory_limit=-1`; if you override it, `assets:install` will OOM on the
   128 M default.
-- **Slow first build** — the source is downloaded at build time (~88 MB
-  tarball) and Composer deps are fetched; subsequent builds are cached.
+- **Slow first build** (~10 min) — the source is downloaded at build time
+  (~88 MB tarball), the front-end is built with yarn + webpack, and Composer
+  deps are fetched; subsequent builds are cached.

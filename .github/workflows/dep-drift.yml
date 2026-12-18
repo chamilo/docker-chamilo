@@ -23,8 +23,8 @@
 #
 #   The PR is FAIL-CLOSED: before it opens, this workflow builds the image at
 #   the candidate ref (the exact build from build.yml, via docker/build-
-#   push-action) and runs tests/smoke.sh against it. A PR is opened only if
-#   both pass. If either fails, NO PR is opened and the drift Issue records
+#   push-action) and runs tests/smoke.sh and tests/install.sh against it. A
+#   PR is opened only if all of that passes. If either fails, NO PR is opened and the drift Issue records
 #   the failure instead — so a large LMS jump (the pin can be many commits
 #   behind the latest tag) never lands as a red PR you have to close. It is
 #   OPENED, not merged: a maintainer reviews the one-line diff and merges.
@@ -141,12 +141,14 @@ jobs:
             CHAMILO_LMS_REF=${{ env.LATEST }}
           tags: dep-drift-gate:${{ env.LATEST }}
 
-      # Second half of the gate: the image must also start and serve.
+      # Second half of the gate: the image must also start, serve, and install.
       - name: Smoke-test candidate image
         id: smoke
         if: env.DRIFT == 'true' && steps.gate.outcome == 'success'
         continue-on-error: true
-        run: tests/smoke.sh "dep-drift-gate:${LATEST}"
+        run: |
+          tests/smoke.sh "dep-drift-gate:${LATEST}"
+          tests/install.sh "dep-drift-gate:${LATEST}"
 
       # The Issues below are labelled; make sure the labels exist (no-op if
       # they do), so filing never fails on a fresh repo.

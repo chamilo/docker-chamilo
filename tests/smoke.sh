@@ -43,6 +43,7 @@ if wait_healthy; then ok "healthcheck passes once started"; else bad "healthchec
 check "/ redirects to the installer"      302 "$(http /)"
 check "installer page"                    200 "$(http /main/install/index.php)"
 check "static file"                       200 "$(http /favicon.ico)"
+check "front-end build present"           200 "$(http /build/entrypoints.json)"
 check "dotfiles denied"                   403 "$(http /.env)"
 check "no X-Powered-By header"            "" "$(curl -sI "http://127.0.0.1:$PORT/" | grep -i '^x-powered-by' || true)"
 
