@@ -20,6 +20,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11) + `redis` (Redis 7). |
+| `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; not run by CI. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
@@ -110,7 +111,7 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    entrypoint links exactly what the LMS writes at runtime into that volume:
    `.env`, `config/{authentication,settings_overrides,plugin}.yaml`,
    `config/jwt/`, `config/storage_keys/`, `var/upload/`, `var/themes/`,
-   `var/log/`. Everything else — code, the rest of `config/` and `var/`,
+   `var/log/`, `var/data/` (the SQLite file). Everything else — code, the rest of `config/` and `var/`,
    `var/cache` — stays in the image so that an upgrade really upgrades it.
    Don't mount all of `var/` or `config/`: a named volume freezes the files it
    was first seeded with. If a new LMS version writes somewhere new at
@@ -142,6 +143,22 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
 9. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
    it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
    the app trusts `X-Forwarded-Proto` and builds `https://` links.
+
+10. **Database backend = `DATABASE_DRIVER`, applied by the entrypoint.** The
+    LMS's `config/packages/doctrine.yaml` hardcodes `driver: pdo_mysql` and
+    lets `DATABASE_URL` override it, so for `pdo_pgsql`/`pdo_sqlite` the
+    entrypoint exports a `DATABASE_URL` built from `DATABASE_*` (same format
+    as the LMS's `InstallerDatabase::buildUrl`). Real env vars beat the `.env`
+    the installer writes, so this stays in force. Empty
+    `DATABASE_SERVER_VERSION`/`DATABASE_URL` are unset first: compose passes
+    `VAR=` for an unset `${VAR:-}`, and an empty value would count as set.
+    The entrypoint refuses the non-MySQL drivers when the LMS's
+    `doctrine.yaml` has no `DATABASE_URL` (v3.0.2). `var/data/` is linked into
+    the volume for the SQLite file. The installer's form cannot be preselected
+    from outside; users pick the backend there. MSSQL/Oracle: the LMS has no
+    code for them, so they are not accepted.
+    Test: `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image built from an LMS
+    master SHA>`; the default pin (v3.0.2) can only run `pdo_mysql`.
 
 ## Releasing a new LMS version
 

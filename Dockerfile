@@ -54,6 +54,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libldap-dev \
       libpng-dev \
       libonig-dev \
+      libpq-dev \
       libxml2-dev \
       libxslt1-dev \
       libzip-dev \
@@ -66,6 +67,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       opcache \
       pdo \
       pdo_mysql \
+      pdo_pgsql \
       soap \
       xsl \
       zip \

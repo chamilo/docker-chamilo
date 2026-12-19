@@ -4,6 +4,10 @@
 # and check that the installation is still there.
 #
 #   tests/install.sh <image>          (docker or podman, whichever `docker` is)
+#   DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>
+#                                     (also pdo_sqlite; default pdo_mysql, run
+#                                     against MariaDB. The image's LMS must
+#                                     support the backend: see README.md.)
 #
 # The installer is driven with one POST to its final step (`step6`): the
 # installer turns every POSTed field into a variable, and `?running=1` makes it
@@ -12,6 +16,7 @@
 set -euo pipefail
 
 IMAGE=${1:?usage: tests/install.sh <image>}
+DRIVER=${DATABASE_DRIVER:-pdo_mysql}
 ID=chamilo-install-$$
 NET=$ID-net DB=$ID-db APP=$ID-app VOL=$ID-state
 PORT=${INSTALL_PORT:-18081}
@@ -35,7 +40,8 @@ title() { python3 -c 'import re,sys,html; m=re.search(r"<title>(.*?)</title>", s
 
 start_app() {
     docker run -d --name "$APP" --network "$NET" -p "127.0.0.1:$PORT:80" \
-        -e DATABASE_HOST="$DB" -e DATABASE_PORT=3306 -e DATABASE_NAME=chamilo \
+        -e DATABASE_DRIVER="$DRIVER" -e DATABASE_HOST="$DB" -e DATABASE_PORT="$DBPORT" \
+        -e DATABASE_NAME=chamilo \
         -e DATABASE_USER=chamilo -e DATABASE_PASSWORD=install-test \
         -e APP_ENV=prod -e APP_DEBUG=0 -e APP_SECRET=install-test-secret-0123456789abcdef \
         -v "$VOL:/var/lib/chamilo" "$IMAGE" >/dev/null
@@ -47,15 +53,39 @@ start_app() {
 }
 
 docker network create "$NET" >/dev/null
-docker run -d --name "$DB" --network "$NET" \
-    -e MARIADB_ROOT_PASSWORD=install-test-root -e MARIADB_DATABASE=chamilo \
-    -e MARIADB_USER=chamilo -e MARIADB_PASSWORD=install-test \
-    docker.io/library/mariadb:11 >/dev/null
-# --connect: the image's first-start temporary server answers ping but not TCP.
-for _ in $(seq 1 60); do
-    docker exec "$DB" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
-    sleep 2
-done
+# The database server, and the installer's own name for the backend.
+DBPORT=3306 DBFIELDS=()
+case "$DRIVER" in
+    pdo_mysql)
+        docker run -d --name "$DB" --network "$NET" \
+            -e MARIADB_ROOT_PASSWORD=install-test-root -e MARIADB_DATABASE=chamilo \
+            -e MARIADB_USER=chamilo -e MARIADB_PASSWORD=install-test \
+            docker.io/library/mariadb:11 >/dev/null
+        # --connect: the image's first-start temporary server answers ping but not TCP.
+        for _ in $(seq 1 60); do
+            docker exec "$DB" healthcheck.sh --connect --innodb_initialized >/dev/null 2>&1 && break
+            sleep 2
+        done
+        ;;
+    pdo_pgsql)
+        DBPORT=5432
+        DBFIELDS=(--data-urlencode dbDriverForm=postgresql)
+        docker run -d --name "$DB" --network "$NET" \
+            -e POSTGRES_USER=chamilo -e POSTGRES_PASSWORD=install-test -e POSTGRES_DB=chamilo \
+            docker.io/library/postgres:17 >/dev/null
+        # The image's first-start temporary server answers pg_isready too, then
+        # restarts: wait for a real login over TCP.
+        for _ in $(seq 1 60); do
+            docker exec "$DB" psql -h 127.0.0.1 -U chamilo -d chamilo -c 'select 1' >/dev/null 2>&1 && break
+            sleep 2
+        done
+        ;;
+    pdo_sqlite)
+        # No server: the database is a file on the state volume.
+        DBFIELDS=(--data-urlencode dbDriverForm=sqlite --data-urlencode dbSqlitePathForm=var/data/chamilo.sqlite)
+        ;;
+    *) echo "unsupported DATABASE_DRIVER '$DRIVER'"; exit 2 ;;
+esac
 start_app
 
 # --- Install -------------------------------------------------------------------
@@ -64,7 +94,8 @@ curl -s -c "$WORK/jar" -b "$WORK/jar" -o /dev/null "$URL/main/install/index.php"
 code=$(curl -s -c "$WORK/jar" -b "$WORK/jar" -o "$WORK/install.html" -w '%{http_code}' --max-time 900 \
     "$URL/main/install/index.php?running=1" \
     --data-urlencode step6=1 --data-urlencode installType=new \
-    --data-urlencode dbHostForm="$DB" --data-urlencode dbPortForm=3306 \
+    "${DBFIELDS[@]}" \
+    --data-urlencode dbHostForm="$DB" --data-urlencode dbPortForm="$DBPORT" \
     --data-urlencode dbUsernameForm=chamilo --data-urlencode dbPassForm=install-test \
     --data-urlencode dbNameForm=chamilo --data-urlencode urlForm="$URL/" \
     --data-urlencode emailForm=admin@example.test --data-urlencode loginForm=admin \
@@ -81,6 +112,14 @@ else
     docker logs "$APP" 2>&1 | grep "PHP message" | tail -5
     exit 1
 fi
+
+# --- The data went into the chosen backend ------------------------------------------
+case "$DRIVER" in
+    pdo_mysql)  n=$(docker exec "$DB" mariadb -uchamilo -pinstall-test chamilo -Nse "SHOW TABLES LIKE 'settings'" 2>/dev/null | wc -l) ;;
+    pdo_pgsql)  n=$(docker exec "$DB" psql -h 127.0.0.1 -U chamilo -d chamilo -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='settings'" 2>/dev/null | wc -l) ;;
+    pdo_sqlite) n=$(docker exec "$APP" sh -c '[ -s /var/lib/chamilo/data/chamilo.sqlite ] && echo 1' 2>/dev/null | wc -l) ;;
+esac
+check "installed in the $DRIVER backend" 1 "$n"
 
 # --- Installed site renders ------------------------------------------------------
 verify_site() { # verify_site <label>

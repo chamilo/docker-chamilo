@@ -17,6 +17,12 @@ services:
     ports:
       - "80:80"
     environment:
+      # Database backend: pdo_mysql (MySQL/MariaDB, default), pdo_pgsql or
+      # pdo_sqlite; see README.md. Set in .env. PostgreSQL also needs
+      # docker-compose.postgresql.yml, which swaps the db service.
+      - DATABASE_DRIVER=${DATABASE_DRIVER:-pdo_mysql}
+      # Optional ("" = the LMS's default, or the version the installer pinned).
+      - DATABASE_SERVER_VERSION=${DATABASE_SERVER_VERSION:-}
       - DATABASE_HOST=db
       - DATABASE_PORT=3306
       - DATABASE_NAME=chamilo
