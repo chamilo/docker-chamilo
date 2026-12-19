@@ -40,6 +40,11 @@ This starts two services (see `docker-compose.yml`):
 - `chamilo` — the app (HTTP :80)
 - `db` — MariaDB 11
 
+**Upgrading from a version with Redis:** run
+`docker compose up -d --build --remove-orphans` to remove the old Redis
+container. Its `redis_data` volume is kept; Chamilo never used it by default,
+so you can delete it if you didn't use Redis yourself.
+
 Then open **http://localhost/** — the LMS **first-run installer** walks you
 through creating the database, the admin account, and completing the install.
 
