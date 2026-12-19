@@ -123,6 +123,8 @@ check "installed in the $DRIVER backend" 1 "$n"
 
 # --- Installed site renders ------------------------------------------------------
 verify_site() { # verify_site <label>
+    # Not a file under public/: nginx must pass it to the LMS.
+    check "$1: theme stylesheet" 200 "$(http /themes/chamilo/colors.css)"
     check "$1: home page"  200 "$(http /)"
     check "$1: login page" 200 "$(http /login)"
     local js
