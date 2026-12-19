@@ -43,10 +43,10 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 
 | Variable           | Default | Notes |
 |--------------------|---------|-------|
-| `DATABASE_HOST`    | `db`    | FQDN of the database service |
-| `DATABASE_PORT`    | `3306`  | |
-| `DATABASE_NAME`    | `chamilo` | |
-| `DATABASE_USER`    | `chamilo` | |
+| `DATABASE_HOST`    | `db`    | in compose, only settable with `docker-compose.external-db.yml` |
+| `DATABASE_PORT`    | `3306`  | same |
+| `DATABASE_NAME`    | `chamilo` | can be set in `.env` |
+| `DATABASE_USER`    | `chamilo` | can be set in `.env` |
 | `DATABASE_PASSWORD`| from `.env` | required in `.env` |
 | `APP_ENV`          | `prod`  | `dev` for verbose error pages |
 | `APP_SECRET`       | from `.env` | required in `.env`, 32+ chars |
@@ -54,8 +54,8 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 > **Note:** the app reads `DATABASE_*`, not `DB_*`. Earlier compose examples
 > used `DB_*`, which the LMS ignores.
 >
-> **Secrets:** the 4 sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
-> `MARIADB_PASSWORD`, `APP_SECRET`) come from a gitignored `.env`
+> **Secrets:** the 3 sensitive values (`DATABASE_PASSWORD`,
+> `DATABASE_ROOT_PASSWORD`, `APP_SECRET`) come from a gitignored `.env`
 > (template in `.env.example`). The compose uses `${VAR:?required in .env}`,
 > so a missing value fails at parse time instead of silently using a weak
 > default.
@@ -104,11 +104,17 @@ installer writes. A `DATABASE_URL` you set yourself is left alone.
 # SQLite: one container, no database service
 docker run -d -p 80:80 -v chamilo:/var/lib/chamilo \
   -e DATABASE_DRIVER=pdo_sqlite -e APP_SECRET=... chamilo-lms
-
-# PostgreSQL with compose (replaces MariaDB; Compose 2.24+)
-echo 'DATABASE_DRIVER=pdo_pgsql' >> .env
-docker compose -f docker-compose.yml -f docker-compose.postgresql.yml up -d --build
 ```
+
+With compose, add one of these files to `docker-compose.yml` (see
+[SETUP.md](SETUP.md#choosing-the-database)):
+
+| Database | Extra compose file |
+|---|---|
+| MariaDB 11 (default) | none |
+| MySQL 8.4 | `docker-compose.mysql.yml` |
+| PostgreSQL 17 (beta in the LMS) | `docker-compose.postgresql.yml` |
+| Your own server | `docker-compose.external-db.yml` |
 
 In the web installer, pick the same backend in the database step: the setting
 does not preselect it, because the installer's form cannot be set from outside.
@@ -137,7 +143,7 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 
 ## Requirements
 
-- A MariaDB/MySQL database (provided by `docker-compose.yml` as the `db` service)
+- A MariaDB or MySQL database (compose provides one as the `db` service)
 - Port 80 (HTTP)
 - **Redis is not included.** Chamilo doesn't use it by default: cache and locks
   work without it. The image has no PHP Redis extension and compose starts no

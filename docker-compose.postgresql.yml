@@ -4,7 +4,7 @@
 #   docker compose -f docker-compose.yml -f docker-compose.postgresql.yml up -d --build
 #
 # Needs an LMS version with PostgreSQL support (see README.md). The app reads the
-# same DATABASE_PASSWORD from .env as the PostgreSQL `chamilo` user's password.
+# same DATABASE_NAME, _USER and _PASSWORD from .env as PostgreSQL is created with.
 # Requires Docker Compose 2.24+ (the `!override` / `!reset` tags).
 services:
   chamilo:
@@ -16,16 +16,19 @@ services:
     # Added to the MARIADB_* variables of docker-compose.yml, which PostgreSQL
     # ignores. Not `!override`: podman-compose fails on it for `environment`.
     environment:
-      - POSTGRES_DB=chamilo
-      - POSTGRES_USER=chamilo
+      - POSTGRES_DB=${DATABASE_NAME:-chamilo}
+      - POSTGRES_USER=${DATABASE_USER:-chamilo}
       - POSTGRES_PASSWORD=${DATABASE_PASSWORD:?required in .env}
+      # For pg_isready below: podman-compose doesn't expand variables there.
+      - PGUSER=${DATABASE_USER:-chamilo}
+      - PGDATABASE=${DATABASE_NAME:-chamilo}
     # Its own volume: PostgreSQL can't start on MariaDB's data files.
     volumes: !override
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
       # Over TCP, like the app: the image's first-start temporary server only
       # listens on a socket.
-      test: !override ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chamilo", "-d", "chamilo"]
+      test: !override ["CMD", "pg_isready", "-h", "127.0.0.1"]
 
 volumes:
   postgres_data:

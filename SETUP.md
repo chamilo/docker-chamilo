@@ -22,8 +22,8 @@ Everything the LMS writes at runtime lives in one volume, mounted at
 `/var/lib/chamilo` (`chamilo_data` in the compose file): the `.env` and
 config files the web installer writes, the JWT keys, uploads, themes and
 logs. The rest of the app stays in the image, so rebuilding or upgrading the
-image keeps the installation. Back up `chamilo_data` together with
-`db_data`.
+image keeps the installation. Back up `chamilo_data` together with the
+database (`db_data`, or `mysql_data` / `postgres_data`).
 
 ## Bring up the full stack
 
@@ -38,7 +38,7 @@ docker compose up -d --build
 This starts two services (see `docker-compose.yml`):
 
 - `chamilo` — the app (HTTP :80)
-- `db` — MariaDB 11
+- `db` — MariaDB 11 (or another one, see [Choosing the database](#choosing-the-database))
 
 **Upgrading from a version with Redis:** run
 `docker compose up -d --build --remove-orphans` to remove the old Redis
@@ -51,23 +51,71 @@ through creating the database, the admin account, and completing the install.
 > The app reads `DATABASE_*` environment variables (see `.env.dist` of the
 > LMS), **not** `DB_*`. The compose file sets `DATABASE_HOST=db`, etc.
 
-## Database
+## Choosing the database
 
-The `db` service pre-creates a database and user (values read from `.env` —
-template in `.env.example`, gitignored):
+By default, the `db` service runs MariaDB 11. On its first start it creates a
+database and a user from the values in `.env`:
 
-| Item | Value |
-|------|-------|
-| Root password | `chamilo` (dev default) |
-| Database | `chamilo` |
-| User | `chamilo` |
-| Password | `chamilo` (dev default) |
+| Item | Setting | Default |
+|------|---------|---------|
+| Database | `DATABASE_NAME` | `chamilo` |
+| User | `DATABASE_USER` | `chamilo` |
+| Password | `DATABASE_PASSWORD` | none; `chamilo` in `.env.example` |
+| Root password | `DATABASE_ROOT_PASSWORD` | none; `chamilo` in `.env.example` |
 
-The compose uses `${VAR:?required in .env}`, so a missing `.env` fails at parse
-time instead of silently using a weak default. For a real deployment, set
-strong values in `.env`.
+Set them before the first start: changing them later doesn't change an
+existing database. For a real deployment, use strong passwords.
 
-For an existing database, point `DATABASE_*` at it instead.
+### MySQL
+
+`docker-compose.mysql.yml` replaces MariaDB with MySQL 8.4. Add this to `.env`, then
+run `docker compose` as usual:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.mysql.yml
+```
+
+### PostgreSQL
+
+`docker-compose.postgresql.yml` replaces MariaDB with PostgreSQL 17. This needs
+a newer Chamilo than v3.0.2 (see the README). Add this to `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.postgresql.yml
+DATABASE_DRIVER=pdo_pgsql
+```
+
+### Your own database server
+
+`docker-compose.external-db.yml` starts no `db` service. Create an empty database and
+a user with all rights on it, then set in `.env`:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.external-db.yml
+DATABASE_HOST=db.example.com
+DATABASE_PORT=3306
+DATABASE_NAME=chamilo
+DATABASE_USER=chamilo
+DATABASE_PASSWORD=...
+```
+
+For a PostgreSQL server, also set `DATABASE_DRIVER=pdo_pgsql` and the port
+(usually 5432).
+
+`DATABASE_ROOT_PASSWORD` isn't used here, but must still have a value.
+`localhost` won't work as the host: it means the container itself.
+
+### Good to know
+
+- These files need Docker Compose 2.24 or later.
+- podman-compose doesn't read `COMPOSE_FILE` from `.env`. Pass the files on
+  every command instead, e.g.
+  `podman-compose -f docker-compose.yml -f docker-compose.mysql.yml up -d`, or export
+  `COMPOSE_FILE` in the shell.
+- **Switching an existing site** to another database doesn't move its data.
+  Each one has its own volume (`db_data`, `mysql_data`, `postgres_data`), so
+  the site would start with an empty database. Between MariaDB and MySQL, dump
+  the old database and import it into the new one first.
 
 ## Production checklist
 
@@ -75,7 +123,7 @@ For an existing database, point `DATABASE_*` at it instead.
 - Terminate TLS **in front of** this container (a reverse proxy / load
   balancer) — this image speaks plain HTTP on :80.
 - Use a real `DATABASE_PASSWORD` and a non-root DB user.
-- Back up the `db_data` and `chamilo_data` volumes together.
+- Back up the database and the `chamilo_data` volume together.
 - Behind a TLS-terminating reverse proxy, set `TRUSTED_PROXIES` in `.env`
   (the proxy's address, or `PRIVATE_SUBNETS`) so the app builds `https://`
   links.

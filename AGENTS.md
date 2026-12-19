@@ -20,7 +20,8 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
-| `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; not run by CI. |
+| `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
+| `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
@@ -84,7 +85,7 @@ Compose names the container `<project>-chamilo-1` (e.g.
 `docker-chamilo-chamilo-1`), so address it through compose:
 
 ```bash
-docker compose ps                                  # health of all three services
+docker compose ps                                  # health of both services
 docker compose exec chamilo /usr/local/bin/healthcheck.sh && echo healthy
 docker compose exec chamilo nginx -t               # vhost is valid
 docker compose run --rm chamilo php bin/console list   # any command instead of the web tier
@@ -124,9 +125,10 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    it look unused but must stay: podman doesn't notice that the mounted stage
    changed, and would reuse the layer with the previous LMS version.
 5. **Env var names.** The app reads **`DATABASE_*`** (see `.env.dist` of the
-   LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. The 4
-   sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
-   `MARIADB_PASSWORD`, `APP_SECRET`) are read from a gitignored `.env`
+   LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. The `db`
+   service gets the same values under its image's own names (`MARIADB_*`,
+   `MYSQL_*`, `POSTGRES_*`). The 3 sensitive values (`DATABASE_PASSWORD`,
+   `DATABASE_ROOT_PASSWORD`, `APP_SECRET`) are read from a gitignored `.env`
    (template in `.env.example`) via `${VAR:?required in .env}`, so a missing
    value fails at parse time. **Do not commit `.env` or hard-code the values
    back into `docker-compose.yml`.** Real environment variables override the
@@ -144,11 +146,17 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    temporary server that answers `mariadb-admin ping` but refuses network
    connections. Wait with the image's `healthcheck.sh --connect
    --innodb_initialized` (as compose does), not with ping.
-9. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
-   it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
-   the app trusts `X-Forwarded-Proto` and builds `https://` links.
-
-10. **Database backend = `DATABASE_DRIVER`, applied by the entrypoint.** The
+9. **Compose overrides must work in podman-compose too.** It merges files
+   differently from Docker Compose: it appends to lists such as
+   `healthcheck.test` (hence `!override` there), and it fails on `!override`
+   for `environment` in list form. It doesn't expand variables inside
+   `!override`. After changing a compose file, compare the
+   merged result of `docker compose ... config` and `podman-compose ... config`
+   for each override. CI only checks Docker Compose.
+10. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
+    it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
+    the app trusts `X-Forwarded-Proto` and builds `https://` links.
+11. **Database backend = `DATABASE_DRIVER`, applied by the entrypoint.** The
     LMS's `config/packages/doctrine.yaml` hardcodes `driver: pdo_mysql` and
     lets `DATABASE_URL` override it, so for `pdo_pgsql`/`pdo_sqlite` the
     entrypoint exports a `DATABASE_URL` built from `DATABASE_*` (same format
