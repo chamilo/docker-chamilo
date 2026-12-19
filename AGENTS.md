@@ -195,6 +195,12 @@ need it).
 
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
+- The `-dev` packages that compile the PHP extensions are purged at the end of
+  the same `RUN` (in a later one they would still take space). To add an
+  extension, add its `-dev` package to the second `apt-get install` of that
+  `RUN`: the libraries it links to are found with `ldd` and kept. A library
+  that is only loaded at runtime (`dlopen`) isn't found that way: add its
+  package to the first `apt-get install`, which is kept whole.
 - Keep `.dockerignore` covering `.git`, `.github`, `*.log`, `tmp/`, `tests/`,
   and a blanket `*.md` for the docs (they're for humans, not the build).
 - The old `000-default.conf` (Apache vhost) was removed — this image is
