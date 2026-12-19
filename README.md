@@ -156,6 +156,7 @@ for each tested PHP version. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.
 `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>` (or `pdo_sqlite`) runs the
 install against another backend; the image's LMS must support it.
+`DB_SERVER=mysql tests/install.sh <image>` uses MySQL instead of MariaDB.
 
 ## Image size
 

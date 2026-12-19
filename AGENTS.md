@@ -63,6 +63,7 @@ CI runs them on every push and pull request.
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+DB_SERVER=mysql tests/install.sh chamilo-lms   # the same against MySQL
 
 PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
 ```
