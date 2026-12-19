@@ -20,7 +20,11 @@ ARG NODE_VER=24
 ARG CHAMILO_LMS_REPO=chamilo/chamilo-lms
 
 # Pinned ref of that repository. Bump to release a new LMS version.
-# Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA.
+# Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA; for ad-hoc builds
+# also a branch name or a short SHA (GitHub's archive URL resolves them). Pin a
+# tag or full SHA for anything reproducible: Docker caches this step by its
+# text, so a branch that moved is NOT fetched again unless you build with
+# --no-cache.
 ARG CHAMILO_LMS_REF=v3.0.2
 
 # --- assets -------------------------------------------------------------------

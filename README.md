@@ -107,7 +107,10 @@ A file you edited inside a container can be recovered with
 `docker cp <container>:/app/chamilo-lms/<path> .`, then compared with
 `git show <sha>:<path>` in your clone.
 
-To build an image from a fix you pushed to your fork, before it is merged:
+To build an image from a fix you pushed to your fork, before it is merged
+(`CHAMILO_LMS_REF` can be a full SHA, a tag, or a branch name; a branch that has
+moved since your last build is not fetched again unless you add `--no-cache`,
+so prefer the SHA):
 
 ```bash
 docker build --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms \
