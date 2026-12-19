@@ -58,21 +58,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       libxml2-dev \
       libxslt1-dev \
       libzip-dev \
+    # opcache is built into PHP core from 8.5; before that it is an extension.
+    && if php -r 'exit(PHP_VERSION_ID >= 80500 ? 0 : 1);'; then OPCACHE=; else OPCACHE=opcache; fi \
+    # mbstring: compiled into the base image up to 8.5, but not in 8.6's.
+    && if php -m | grep -qx mbstring; then MBSTRING=; else MBSTRING=mbstring; fi \
     && docker-php-ext-install -j$(nproc) \
       bcmath \
       exif \
       gd \
       intl \
       ldap \
-      opcache \
+      $MBSTRING \
+      $OPCACHE \
       pdo \
       pdo_mysql \
       pdo_pgsql \
       soap \
       xsl \
       zip \
-    && pecl install --onlyreqdeps --force redis \
-    && docker-php-ext-enable redis \
     && rm -rf /var/lib/apt/lists/*
 
 # Layer order matters for build caching: everything above the big source +
@@ -123,6 +126,10 @@ COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/compos
 # In ONE layer the chown acts on in-layer files: no copy-up.
 # (No real caching is lost: a ref change rebuilds all of these steps anyway,
 # so the work is identical — only the layer count differs.)
+# These ARGs look unused but must stay: podman does not notice that the mounted
+# stage changed and would reuse this layer, i.e. ship the previous LMS version.
+ARG CHAMILO_LMS_REF
+ARG NODE_VER
 RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
     mkdir -p /app \
     && cp -a /mnt/lms /app/chamilo-lms \

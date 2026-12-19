@@ -19,7 +19,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
-| `docker-compose.yml` | `chamilo` + `db` (MariaDB 11) + `redis` (Redis 7). |
+| `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; not run by CI. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
@@ -120,7 +120,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    *earlier* layer makes overlayfs copy every file up, adding a ~600 MB
    phantom layer. The final stage therefore copies the source in through a
    `RUN --mount=type=bind,from=assets` (not a `COPY`) inside the same RUN that
-   installs Composer deps and chowns. Don't split it.
+   installs Composer deps and chowns. Don't split it. The `ARG` lines just above
+   it look unused but must stay: podman doesn't notice that the mounted stage
+   changed, and would reuse the layer with the previous LMS version.
 5. **Env var names.** The app reads **`DATABASE_*`** (see `.env.dist` of the
    LMS), **not** `DB_*`. The compose sets `DATABASE_HOST=db` etc. The 4
    sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
@@ -131,7 +133,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    `.env` the installer writes, so compose's values win.
 6. **FPM is on `9000`, nginx on `80`.** If you change the FPM port, update
    **both** `nginx.conf` (`fastcgi_pass`) and the readiness check in
-   `entrypoint.sh`.
+   `entrypoint.sh`. Keep `fastcgi_read_timeout` (300s) in `nginx.conf`: the
+   installer fills the database in one request, and nginx's default of 60s
+   ends it with a 504 on a slow server.
 7. **The entrypoint runs as root** (it creates the links and fixes volume
    ownership); FPM workers run as `www-data`, which owns the app tree and the
    volume. Files created by hand as root under the volume will not be writable
@@ -178,10 +182,14 @@ cache scope in `.github/workflows/dep-drift.yml`, and the docs (`README.md`,
 `SETUP.md`, `.env.example`, this file). Keep the default on a version
 Chamilo's own CI runs.
 
-PHP 8.5 needs two things first: Chamilo must update the locked packages that
-exclude it (Composer won't complain, because the LMS's `composer.json` sets
-`config.platform.php` to 8.3), and `opcache` must leave the
-`docker-php-ext-install` list, since 8.5 has it built in.
+PHP 8.5 and 8.6 are experimental matrix entries (`continue-on-error`).
+Chamilo is packaged and locked for PHP 8.3; Composer doesn't complain on
+newer PHP because the LMS's `composer.json` sets `config.platform.php` to 8.3,
+so what the tests check is that the 8.3-locked code runs on the newer
+runtime. The Dockerfile skips the `opcache` extension from 8.5 (built into
+core). The `php:8.6-fpm` image is ZTS and ships no `pecl`, which is one more
+reason the image no longer installs the Redis extension (Chamilo doesn't
+need it).
 
 ## Repo hygiene
 

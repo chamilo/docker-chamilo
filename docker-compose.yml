@@ -2,7 +2,6 @@
 #
 #   chamilo : the app (PHP-FPM + nginx, this repo's image) — HTTP on :80
 #   db      : MariaDB (LMS database)
-#   redis   : session/cache (optional; reachable on the compose network)
 #
 # The app reads DATABASE_* (see .env.dist), NOT DB_*. Passwords and APP_SECRET
 # come from `.env` (gitignored — template in .env.example), so no secrets are
@@ -37,8 +36,6 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1}
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     # Everything the LMS writes at runtime: the installer's .env and config
     # files, JWT keys, uploads, themes, logs (see entrypoint.sh). Back it up
@@ -77,18 +74,6 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  redis:
-    image: docker.io/library/redis:7
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
 volumes:
   chamilo_data:
   db_data:
-  redis_data:
