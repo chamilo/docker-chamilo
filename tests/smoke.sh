@@ -59,6 +59,16 @@ check "FPM post_max_size"       "post_max_size=64M"       "$(grep post_max_size 
 check "FPM display_errors"      "display_errors="         "$(grep display_errors <<<"$ini")"
 check "FPM memory_limit"        "memory_limit=256M"       "$(grep memory_limit <<<"$ini")"
 
+# --- Image formats: the installer only checks that gd is there ----------------
+check "gd writes and reads JPEG, WebP, PNG" "jpeg webp png" "$(in_app php -r '
+    foreach (["jpeg", "webp", "png"] as $f) {
+        if (!function_exists("image$f")) continue;
+        ob_start(); ("image$f")(imagecreatetruecolor(8, 8)); $data = ob_get_clean();
+        if (@imagecreatefromstring($data)) $ok[] = $f;
+    }
+    echo implode(" ", $ok ?? []);' 2>/dev/null || true)"
+check "gd draws text with fonts (FreeType)" yes "$(in_app php -r 'echo function_exists("imagettftext") ? "yes" : "no";')"
+
 # --- Persistent state ----------------------------------------------------------
 for p in .env config/jwt config/storage_keys config/settings_overrides.yaml var/upload var/themes var/log; do
     check "$p links into the volume" "/var/lib/chamilo" "$(in_app readlink "/app/chamilo-lms/$p" | cut -d/ -f1-4)"

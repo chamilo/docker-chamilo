@@ -51,6 +51,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       nginx \
       libicu-dev \
+      libfreetype-dev \
+      libjpeg62-turbo-dev \
+      libwebp-dev \
       libldap-dev \
       libpng-dev \
       libonig-dev \
@@ -61,6 +64,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && if php -r 'exit(PHP_VERSION_ID >= 80500 ? 0 : 1);'; then OPCACHE=; else OPCACHE=opcache; fi \
     # mbstring: compiled into the base image up to 8.5, but not in 8.6's.
     && if php -m | grep -qx mbstring; then MBSTRING=; else MBSTRING=mbstring; fi \
+    # Unless told otherwise, gd has no JPEG, WebP or FreeType. The LMS sends every
+    # uploaded image through gd, and draws the contact form's captcha with it.
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) \
       bcmath \
       exif \
