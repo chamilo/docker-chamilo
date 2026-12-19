@@ -40,6 +40,12 @@ This starts two services (see `docker-compose.yml`):
 - `chamilo` — the app (HTTP :80)
 - `db` — MariaDB 11 (or another one, see [Choosing the database](#choosing-the-database))
 
+**Upgrading with an older `.env`:** compose now stops with an error until
+`DATABASE_ROOT_PASSWORD` is set. Rename `MARIADB_ROOT_PASSWORD` to
+`DATABASE_ROOT_PASSWORD`, keeping its value, and remove `MARIADB_PASSWORD`:
+`DATABASE_PASSWORD` is now used for both the app and the database. The existing
+database is kept.
+
 **Upgrading from a version with Redis:** run
 `docker compose up -d --build --remove-orphans` to remove the old Redis
 container. Its `redis_data` volume is kept; Chamilo never used it by default,

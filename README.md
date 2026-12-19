@@ -48,6 +48,7 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 | `DATABASE_NAME`    | `chamilo` | can be set in `.env` |
 | `DATABASE_USER`    | `chamilo` | can be set in `.env` |
 | `DATABASE_PASSWORD`| from `.env` | required in `.env` |
+| `DATABASE_DRIVER`  | `pdo_mysql` | see [Choosing the database](#choosing-the-database) |
 | `APP_ENV`          | `prod`  | `dev` for verbose error pages |
 | `APP_SECRET`       | from `.env` | required in `.env`, 32+ chars |
 
@@ -58,7 +59,8 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 > `DATABASE_ROOT_PASSWORD`, `APP_SECRET`) come from a gitignored `.env`
 > (template in `.env.example`). The compose uses `${VAR:?required in .env}`,
 > so a missing value fails at parse time instead of silently using a weak
-> default.
+> default. `DATABASE_ROOT_PASSWORD` is only used by the `db` service, not by
+> the app.
 
 ## Choosing the PHP version
 
@@ -143,7 +145,8 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 
 ## Requirements
 
-- A MariaDB or MySQL database (compose provides one as the `db` service)
+- A MariaDB or MySQL database (compose provides one as the `db` service), or
+  PostgreSQL or SQLite with a Chamilo version that supports them
 - Port 80 (HTTP)
 - **Redis is not included.** Chamilo doesn't use it by default: cache and locks
   work without it. The image has no PHP Redis extension and compose starts no
