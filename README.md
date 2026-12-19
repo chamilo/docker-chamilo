@@ -92,6 +92,11 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 
 - A MariaDB/MySQL database (provided by `docker-compose.yml` as the `db` service)
 - Port 80 (HTTP)
+- **Redis is not included.** Chamilo doesn't use it by default: cache and locks
+  work without it. The image has no PHP Redis extension and compose starts no
+  Redis service, so setting `LOCK_DSN=redis://…` will not work as is. If you
+  need Redis, for example to run several Chamilo servers, add the extension in
+  your own image and run your own Redis server.
 
 ## Tests
 
