@@ -14,7 +14,12 @@ ARG PHP_VER=8.3
 # the yarn version the LMS pins (packageManager in its package.json).
 ARG NODE_VER=24
 
-# Pinned ref of chamilo/chamilo-lms. Bump to release a new LMS version.
+# GitHub repository the LMS is fetched from (owner/name). Override it to build a
+# fix pushed to a fork before it is merged:
+#   --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms --build-arg CHAMILO_LMS_REF=<sha>
+ARG CHAMILO_LMS_REPO=chamilo/chamilo-lms
+
+# Pinned ref of that repository. Bump to release a new LMS version.
 # Accepts a git tag (e.g. v3.0.0-beta.2) or a full commit SHA.
 ARG CHAMILO_LMS_REF=v3.0.2
 
@@ -23,13 +28,14 @@ ARG CHAMILO_LMS_REF=v3.0.2
 # yarn needs for the git dependencies the LMS's yarn.lock may contain. Only
 # the built tree leaves this stage, so its size doesn't matter.
 FROM docker.io/library/node:${NODE_VER} AS assets
+ARG CHAMILO_LMS_REPO
 ARG CHAMILO_LMS_REF
 WORKDIR /src
 # The tarball has one top-level dir (chamilo-lms-<ref>); strip it so the path
 # is the same for a tag or a full SHA. Same steps as the LMS's own CI:
 # corepack + `yarn install` + `encore production`. node_modules and the yarn
 # cache are build-only: dropped before the tree is handed to the final stage.
-RUN curl -fsSL "https://github.com/chamilo/chamilo-lms/archive/${CHAMILO_LMS_REF}.tar.gz" \
+RUN curl -fsSL "https://github.com/${CHAMILO_LMS_REPO}/archive/${CHAMILO_LMS_REF}.tar.gz" \
       | tar -xz --strip-components=1 \
     && corepack enable \
     && yarn install --immutable \

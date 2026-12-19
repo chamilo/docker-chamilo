@@ -8,7 +8,8 @@ touching the Dockerfile, compose, the entrypoint or the LMS ref.
 A **docker-only** repo: it ships a `Dockerfile` that builds a single
 **PHP-FPM + nginx** container (PHP 8.3 by default) for the Chamilo LMS. The LMS source is
 **not** vendored — it is **fetched at build time** at a pinned ref of
-`chamilo/chamilo-lms` (the `CHAMILO_LMS_REF` build arg). Do **not** commit
+`chamilo/chamilo-lms` (the `CHAMILO_LMS_REF` build arg; `CHAMILO_LMS_REPO` swaps
+the repository, e.g. for a fork). Do **not** commit
 the LMS source tree here; that bloats the repo and defeats the slim design.
 
 ## Key files

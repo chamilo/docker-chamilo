@@ -87,6 +87,33 @@ The version is pinned in one place — the `CHAMILO_LMS_REF` build arg in the
 docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 ```
 
+## Developing, and sending a patch
+
+The image is a read-only build of one commit: the LMS source comes from GitHub's
+archive of the ref, so there is **no `.git` in the container**. Do the work in a
+normal clone of the LMS and use the container to reproduce the problem.
+
+1. Note the commit the image was built from (`CHAMILO_LMS_REF`; a full SHA or tag).
+2. Check out that commit in your clone of `chamilo/chamilo-lms` and make the fix there.
+3. To try it in a container without rebuilding, bind-mount just the files you
+   changed over the image's copies (the code is in `/app/chamilo-lms`):
+   `-v ~/chamilo-lms/src/CoreBundle/Foo.php:/app/chamilo-lms/src/CoreBundle/Foo.php`.
+   Don't mount `vendor/` or `public/build/`: the image builds those itself
+   (`composer install` and webpack, from that commit's lock files). Clear
+   `var/cache` after changing PHP or Twig files.
+4. Send the patch from your clone (`git diff`, `git format-patch`, or a pull request).
+
+A file you edited inside a container can be recovered with
+`docker cp <container>:/app/chamilo-lms/<path> .`, then compared with
+`git show <sha>:<path>` in your clone.
+
+To build an image from a fix you pushed to your fork, before it is merged:
+
+```bash
+docker build --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms \
+             --build-arg CHAMILO_LMS_REF=<full-40-char-sha> -t chamilo-lms .
+```
+
 ## Requirements
 
 - A MariaDB/MySQL database (provided by `docker-compose.yml` as the `db` service)
