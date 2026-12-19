@@ -46,10 +46,15 @@ FROM php:${PHP_VER}-fpm
 # git is intentionally omitted — every Composer dependency in composer.lock
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
 # the PHP zip extension instead of cloning.
+# The -dev packages are only needed to compile the extensions: the end of this
+# RUN keeps the libraries the extensions link to and removes the rest (~75 MB).
+# It must stay one RUN, or the removed files remain in the earlier layer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
       nginx \
+    && keep="$(apt-mark showmanual)" \
+    && apt-get install -y --no-install-recommends \
       libicu-dev \
       libfreetype-dev \
       libjpeg62-turbo-dev \
@@ -82,6 +87,17 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       soap \
       xsl \
       zip \
+    # Mark the packages that own the linked libraries as wanted, purge the rest.
+    && extdir="$(php -r 'echo ini_get("extension_dir");')" \
+    && apt-mark auto '.*' > /dev/null \
+    && apt-mark manual $keep > /dev/null \
+    && ldd "$extdir"/*.so \
+      | awk '/=> \// { sub("^/(usr/)?", "", $3); print "*" $3 }' | sort -u \
+      | xargs -r dpkg-query --search | cut -d: -f1 | sort -u \
+      | xargs -r apt-mark manual \
+    && apt-get purge -y --auto-remove \
+    # A missing library would only show up as a PHP startup warning.
+    && ! ldd "$extdir"/*.so | grep 'not found' \
     && rm -rf /var/lib/apt/lists/*
 
 # Layer order matters for build caching: everything above the big source +
