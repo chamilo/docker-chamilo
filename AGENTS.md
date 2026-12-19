@@ -22,7 +22,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; not run by CI. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
-| `tests/install.sh` | Full install against MariaDB; pages render; a new container keeps the install. |
+| `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
 ## Build
@@ -63,6 +63,7 @@ CI runs them on every push and pull request.
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+DB_SERVER=mysql tests/install.sh chamilo-lms   # the same against MySQL
 
 PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
 ```
@@ -71,6 +72,10 @@ PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
 step (`step6`, with `?running=1`). If an LMS upgrade renames the installer's
 form fields, it fails at "installer finished": compare against
 `public/main/install/index.php`.
+
+The test's database server keeps its files in memory (`--tmpfs`), which makes
+the installer much faster locally. They are lost if that container stops, so a
+test that restarts the database would need a volume instead.
 
 ## Run
 

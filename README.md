@@ -150,12 +150,13 @@ docker build --build-arg CHAMILO_LMS_REF=<tag-or-sha> -t chamilo-lms .
 `tests/smoke.sh <image>` runs a built image without a database and checks the
 web tier, PHP settings, the state volume, command handling and supervision.
 `tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
-checks that pages render, and checks that a new container keeps the
-installation. CI runs both on every push and pull request,
-for each tested PHP version. For an image built with a non-default version,
+checks that pages render and that the admin can log in, and checks that a new
+container keeps the installation. CI runs both on every push and pull request,
+for each tested PHP version, and the MySQL installation on PHP 8.3. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.
 `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>` (or `pdo_sqlite`) runs the
 install against another backend; the image's LMS must support it.
+`DB_SERVER=mysql tests/install.sh <image>` uses MySQL instead of MariaDB.
 
 ## Image size
 

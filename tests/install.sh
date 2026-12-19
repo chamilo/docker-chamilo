@@ -1,13 +1,15 @@
 #!/bin/bash
 # End-to-end test: install the LMS with its web installer against a real
-# MariaDB, check that pages render, then replace the container (same volume)
-# and check that the installation is still there.
+# database, check that pages render and that the admin can log in, then replace
+# the container (same volume) and check that the installation is still there.
 #
 #   tests/install.sh <image>          (docker or podman, whichever `docker` is)
 #   DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>
 #                                     (also pdo_sqlite; default pdo_mysql, run
 #                                     against MariaDB. The image's LMS must
 #                                     support the backend: see README.md.)
+#   DB_SERVER=mysql tests/install.sh <image>
+#                                     (MySQL instead of MariaDB, for pdo_mysql)
 #
 # The installer is driven with one POST to its final step (`step6`): the
 # installer turns every POSTed field into a variable, and `?running=1` makes it
@@ -17,6 +19,7 @@ set -euo pipefail
 
 IMAGE=${1:?usage: tests/install.sh <image>}
 DRIVER=${DATABASE_DRIVER:-pdo_mysql}
+DB_SERVER=${DB_SERVER:-mariadb}
 ID=chamilo-install-$$
 NET=$ID-net DB=$ID-db APP=$ID-app VOL=$ID-state
 PORT=${INSTALL_PORT:-18081}
@@ -53,11 +56,26 @@ start_app() {
 }
 
 docker network create "$NET" >/dev/null
-# The database server, and the installer's own name for the backend.
+# The database server, and the installer's own name for the backend. Its files
+# stay in memory (--tmpfs): the installer is much faster that way, and this
+# container is never replaced during the test.
 DBPORT=3306 DBFIELDS=()
-case "$DRIVER" in
-    pdo_mysql)
+case "$DRIVER:$DB_SERVER" in
+    pdo_mysql:mysql)
         docker run -d --name "$DB" --network "$NET" \
+            --tmpfs /var/lib/mysql \
+            -e MYSQL_ROOT_PASSWORD=install-test-root -e MYSQL_DATABASE=chamilo \
+            -e MYSQL_USER=chamilo -e MYSQL_PASSWORD=install-test \
+            docker.io/library/mysql:8.4 >/dev/null
+        # Over TCP: the image's first-start temporary server only has a socket.
+        for _ in $(seq 1 60); do
+            docker exec "$DB" mysql -h 127.0.0.1 -uchamilo -pinstall-test chamilo -e 'select 1' >/dev/null 2>&1 && break
+            sleep 2
+        done
+        ;;
+    pdo_mysql:mariadb)
+        docker run -d --name "$DB" --network "$NET" \
+            --tmpfs /var/lib/mysql \
             -e MARIADB_ROOT_PASSWORD=install-test-root -e MARIADB_DATABASE=chamilo \
             -e MARIADB_USER=chamilo -e MARIADB_PASSWORD=install-test \
             docker.io/library/mariadb:11 >/dev/null
@@ -67,10 +85,11 @@ case "$DRIVER" in
             sleep 2
         done
         ;;
-    pdo_pgsql)
+    pdo_pgsql:*)
         DBPORT=5432
         DBFIELDS=(--data-urlencode dbDriverForm=postgresql)
         docker run -d --name "$DB" --network "$NET" \
+            --tmpfs /var/lib/postgresql/data \
             -e POSTGRES_USER=chamilo -e POSTGRES_PASSWORD=install-test -e POSTGRES_DB=chamilo \
             docker.io/library/postgres:17 >/dev/null
         # The image's first-start temporary server answers pg_isready too, then
@@ -80,11 +99,11 @@ case "$DRIVER" in
             sleep 2
         done
         ;;
-    pdo_sqlite)
+    pdo_sqlite:*)
         # No server: the database is a file on the state volume.
         DBFIELDS=(--data-urlencode dbDriverForm=sqlite --data-urlencode dbSqlitePathForm=var/data/chamilo.sqlite)
         ;;
-    *) echo "unsupported DATABASE_DRIVER '$DRIVER'"; exit 2 ;;
+    *) echo "unsupported DATABASE_DRIVER '$DRIVER' or DB_SERVER '$DB_SERVER'"; exit 2 ;;
 esac
 start_app
 
@@ -115,7 +134,7 @@ fi
 
 # --- The data went into the chosen backend ------------------------------------------
 case "$DRIVER" in
-    pdo_mysql)  n=$(docker exec "$DB" mariadb -uchamilo -pinstall-test chamilo -Nse "SHOW TABLES LIKE 'settings'" 2>/dev/null | wc -l) ;;
+    pdo_mysql)  n=$(docker exec "$DB" "$DB_SERVER" -uchamilo -pinstall-test chamilo -Nse "SHOW TABLES LIKE 'settings'" 2>/dev/null | wc -l) ;;
     pdo_pgsql)  n=$(docker exec "$DB" psql -h 127.0.0.1 -U chamilo -d chamilo -tAc "SELECT 1 FROM information_schema.tables WHERE table_name='settings'" 2>/dev/null | wc -l) ;;
     pdo_sqlite) n=$(docker exec "$APP" sh -c '[ -s /var/lib/chamilo/data/chamilo.sqlite ] && echo 1' 2>/dev/null | wc -l) ;;
 esac
@@ -127,6 +146,9 @@ verify_site() { # verify_site <label>
     check "$1: theme stylesheet" 200 "$(http /themes/chamilo/colors.css)"
     check "$1: home page"  200 "$(http /)"
     check "$1: login page" 200 "$(http /login)"
+    check "$1: admin can log in" 200 "$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+        -H 'Content-Type: application/json' \
+        -d '{"username":"admin","password":"Install-Test-Admin-1"}' "$URL/login_json")"
     local js
     js=$(curl -s --max-time 30 "$URL/build/entrypoints.json" | python3 -c 'import json,sys; e=json.load(sys.stdin)["entrypoints"]; print(next(f for v in e.values() for f in v.get("js", [])))' 2>/dev/null || true)
     if [ -n "$js" ]; then check "$1: built JS asset" 200 "$(http "$js")"; else bad "$1: built JS asset: no entrypoints.json"; fi
