@@ -13,18 +13,19 @@ services:
       - DATABASE_PORT=5432
   db:
     image: docker.io/library/postgres:17
-    # PostgreSQL has no MariaDB variables: drop them and the MariaDB data dir.
-    environment: !override
+    # Added to the MARIADB_* variables of docker-compose.yml, which PostgreSQL
+    # ignores. Not `!override`: podman-compose fails on it for `environment`.
+    environment:
       - POSTGRES_DB=chamilo
       - POSTGRES_USER=chamilo
       - POSTGRES_PASSWORD=${DATABASE_PASSWORD:?required in .env}
+    # Its own volume: PostgreSQL can't start on MariaDB's data files.
     volumes: !override
-      - db_data:/var/lib/postgresql/data
-    healthcheck: !override
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
       # Over TCP, like the app: the image's first-start temporary server only
       # listens on a socket.
-      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U chamilo -d chamilo"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-      start_period: 30s
+      test: !override ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "chamilo", "-d", "chamilo"]
+
+volumes:
+  postgres_data:
