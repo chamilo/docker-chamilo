@@ -97,5 +97,13 @@ docker rm -f "$NAME" >/dev/null
 out=$(timeout 60 docker run --rm -v "$VOL:/var/lib/chamilo" "$IMAGE" php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null || true)
 check "custom command runs, expected PHP version" "$PHP_VER" "$out"
 
+# --- Database backend setting --------------------------------------------------
+out=$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$DATABASE_DRIVER"' 2>/dev/null || true)
+check "DATABASE_DRIVER defaults to pdo_mysql" "pdo_mysql" "$out"
+out=$(timeout 60 docker run --rm -e DATABASE_DRIVER=oracle "$IMAGE" true 2>&1 >/dev/null || true)
+check "unknown DATABASE_DRIVER is refused" "yes" "$(case $out in *"unsupported DATABASE_DRIVER"*) echo yes;; esac)"
+out=$(timeout 60 docker run --rm "$IMAGE" php -r 'echo extension_loaded("pdo_mysql") && extension_loaded("pdo_pgsql") && extension_loaded("pdo_sqlite") ? "yes" : "no";' 2>/dev/null || true)
+check "PDO drivers for MySQL, PostgreSQL and SQLite are present" "yes" "$out"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; exit 1; fi

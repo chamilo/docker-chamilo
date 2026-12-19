@@ -78,6 +78,53 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 
 Chamilo 3 needs PHP 8.3 or later.
 
+## Choosing the database
+
+The image supports three backends, chosen **when the container starts** with
+`DATABASE_DRIVER` (the Doctrine driver name). One image serves all of them;
+no rebuild is needed.
+
+| `DATABASE_DRIVER` | Backend | Notes |
+|---|---|---|
+| `pdo_mysql` (default) | MySQL and MariaDB | Configured by `DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`, `_PASSWORD`. This is what `docker-compose.yml` runs (MariaDB 11). |
+| `pdo_pgsql` | PostgreSQL | Beta in the LMS. Same `DATABASE_*` variables, port 5432. |
+| `pdo_sqlite` | SQLite | Beta in the LMS. A file on the state volume (`/var/lib/chamilo/data/`); no database server. |
+
+`DATABASE_SERVER_VERSION` (optional) tells Doctrine the server version, as it
+appears in `config/packages/doctrine.yaml` (default `8.0.32`; the web installer
+detects and pins the real one). Examples: `11.4.2-MariaDB`, `8.0.32`, or the
+major version for PostgreSQL (`17`).
+
+The LMS's `doctrine.yaml` hardcodes `pdo_mysql` and lets a `DATABASE_URL`
+override it. For `pdo_pgsql` and `pdo_sqlite` the entrypoint therefore builds
+that `DATABASE_URL` from the `DATABASE_*` variables, in the format the web
+installer writes. A `DATABASE_URL` you set yourself is left alone.
+
+```bash
+# SQLite: one container, no database service
+docker run -d -p 80:80 -v chamilo:/var/lib/chamilo \
+  -e DATABASE_DRIVER=pdo_sqlite -e APP_SECRET=... chamilo-lms
+
+# PostgreSQL with compose (replaces MariaDB; Compose 2.24+)
+echo 'DATABASE_DRIVER=pdo_pgsql' >> .env
+docker compose -f docker-compose.yml -f docker-compose.postgresql.yml up -d --build
+```
+
+In the web installer, pick the same backend in the database step: the setting
+does not preselect it, because the installer's form cannot be set from outside.
+
+**Needs a newer LMS than the pinned `v3.0.2`.** `v3.0.2` only supports
+MySQL/MariaDB; SQLite and PostgreSQL exist on the LMS's `master`. On a build
+that cannot do it, the container refuses to start with a message saying so.
+Until a release has them, build from a `master` commit:
+
+```bash
+docker build --build-arg CHAMILO_LMS_REF=<full-40-char-sha> -t chamilo-lms .
+```
+
+MSSQL and Oracle are not supported: the LMS has no code for them yet, and
+their PHP drivers are proprietary downloads this image does not ship.
+
 ## Releasing a new LMS version
 
 The version is pinned in one place — the `CHAMILO_LMS_REF` build arg in the
@@ -107,6 +154,8 @@ checks that pages render, and checks that a new container keeps the
 installation. CI runs both on every push and pull request,
 for each tested PHP version. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.
+`DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>` (or `pdo_sqlite`) runs the
+install against another backend; the image's LMS must support it.
 
 ## Image size
 
