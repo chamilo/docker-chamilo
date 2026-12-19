@@ -159,8 +159,9 @@ install against another backend; the image's LMS must support it.
 
 ## Image size
 
-~1.3 GB (LMS source + built front-end assets + prod-only vendor + PHP +
-nginx). Node and `node_modules` stay in the build stage. Dev-only Composer
+~1.2 GB (LMS source + built front-end assets + prod-only vendor + PHP +
+nginx). Node and `node_modules` stay in the build stage. The packages only
+needed to compile the PHP extensions are removed. Dev-only Composer
 packages are stripped at build time (see the
 Dockerfile's two-step `composer install`), and the nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous
