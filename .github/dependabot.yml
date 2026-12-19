@@ -10,8 +10,8 @@
 #   * CHAMILO_LMS_REF — a raw git ref of chamilo/chamilo-lms, fetched by the
 #     Dockerfile at build time. Tracked by .github/workflows/dep-drift.yml
 #     (weekly), which opens the drift Issue and the LMS bump PR.
-#   * docker-compose.yml images (mariadb:11) — a floating minor; it
-#     already pulls the newest 11.x on each `docker compose pull`, so
+#   * compose images (mariadb:11, mysql:8.4, postgres:17) — floating minors;
+#     each `docker compose pull` already fetches the newest one, so
 #     there is no pin to manage.
 #   * the PHP base (FROM php:${PHP_VER}-fpm) — deliberately pinned to 8.3, a human
 #     decision; it is also arg-parameterised, which native Dependabot can't match.

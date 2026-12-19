@@ -60,6 +60,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
+      # The compose files aren't used by the tests below: check that each
+      # database setup still parses and merges, with the template's settings.
+      - name: Check the compose files
+        if: matrix.php == '8.3'
+        env:
+          DATABASE_HOST: db.example.test
+        run: |
+          for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml"; do
+            echo "docker-compose.yml $extra"
+            docker compose --env-file .env.example -f docker-compose.yml $extra config --quiet
+          done
+
       # Buildx builder for docker/build-push-action. Pinned to the latest
       # published minor (a bare major would float across minors on its own).
       - name: Set up Docker Buildx
