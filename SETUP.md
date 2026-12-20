@@ -133,6 +133,11 @@ For a PostgreSQL server, also set `DATABASE_DRIVER=pdo_pgsql` and the port
 - Behind a TLS-terminating reverse proxy, set `TRUSTED_PROXIES` in `.env`
   (the proxy's address, or `PRIVATE_SUBNETS`) so the app builds `https://`
   links.
+- Set `SYMFONY_TRUSTED_HOSTS` in `.env` to the site's host names (see
+  `.env.example`), so that requests for any other host are refused instead of
+  getting links and redirects to it. Not `TRUSTED_HOSTS`, which Chamilo's
+  `.env.dist` suggests but nothing reads
+  ([chamilo-lms#10054](https://github.com/chamilo/chamilo-lms/issues/10054)).
 - Pin `CHAMILO_LMS_REF` to a release tag (not a moving SHA) for
   reproducible builds.
 - Consider `APP_ENV=prod` (default) and disabling the debug error handler.
