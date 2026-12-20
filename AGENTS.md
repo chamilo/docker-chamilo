@@ -24,7 +24,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
-| `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, the admin can log in; a new container keeps the install. |
+| `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
 ## Build
