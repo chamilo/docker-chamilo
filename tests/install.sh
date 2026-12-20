@@ -1,7 +1,8 @@
 #!/bin/bash
 # End-to-end test: install the LMS with its web installer against a real
-# database, check that pages render and that the admin can log in, then replace
-# the container (same volume) and check that the installation is still there.
+# database, check that pages (new and older ones) render and that the admin can
+# log in, then replace the container (same volume) and check that the
+# installation is still there.
 #
 #   tests/install.sh <image>          (docker or podman, whichever `docker` is)
 #   DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>
@@ -146,9 +147,14 @@ verify_site() { # verify_site <label>
     check "$1: theme stylesheet" 200 "$(http /themes/chamilo/colors.css)"
     check "$1: home page"  200 "$(http /)"
     check "$1: login page" 200 "$(http /login)"
-    check "$1: admin can log in" 200 "$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 \
+    check "$1: admin can log in" 200 "$(curl -s -c "$WORK/admin" -o /dev/null -w '%{http_code}' --max-time 60 \
         -H 'Content-Type: application/json' \
         -d '{"username":"admin","password":"Install-Test-Admin-1"}' "$URL/login_json")"
+    # Older pages: PHP files run directly, not through public/index.php. If a
+    # new LMS release moves one of them, pick another under public/main/admin/.
+    check "$1: older page redirects to its new address" "302 $URL/admin" \
+        "$(curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 60 "$URL/main/admin/index.php")"
+    check "$1: older page renders" 200 "$(curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code}' --max-time 60 "$URL/main/admin/statistics.php")"
     local js
     js=$(curl -s --max-time 30 "$URL/build/entrypoints.json" | python3 -c 'import json,sys; e=json.load(sys.stdin)["entrypoints"]; print(next(f for v in e.values() for f in v.get("js", [])))' 2>/dev/null || true)
     if [ -n "$js" ]; then check "$1: built JS asset" 200 "$(http "$js")"; else bad "$1: built JS asset: no entrypoints.json"; fi
