@@ -2,7 +2,9 @@
 #
 #   chamilo : the app (PHP-FPM + nginx, this repo's image) — HTTP on :80
 #   db      : MariaDB (LMS database)
-#   redis   : session/cache (optional; reachable on the compose network)
+#
+# For another database, add docker-compose.mysql.yml,
+# docker-compose.postgresql.yml or docker-compose.external-db.yml (see "Choosing the database" in SETUP.md).
 #
 # The app reads DATABASE_* (see .env.dist), NOT DB_*. Passwords and APP_SECRET
 # come from `.env` (gitignored — template in .env.example), so no secrets are
@@ -17,10 +19,16 @@ services:
     ports:
       - "80:80"
     environment:
+      # Database backend: pdo_mysql (MySQL/MariaDB, default), pdo_pgsql or
+      # pdo_sqlite; see README.md. Set in .env. PostgreSQL also needs
+      # docker-compose.postgresql.yml, which swaps the db service.
+      - DATABASE_DRIVER=${DATABASE_DRIVER:-pdo_mysql}
+      # Optional ("" = the LMS's default, or the version the installer pinned).
+      - DATABASE_SERVER_VERSION=${DATABASE_SERVER_VERSION:-}
       - DATABASE_HOST=db
       - DATABASE_PORT=3306
-      - DATABASE_NAME=chamilo
-      - DATABASE_USER=chamilo
+      - DATABASE_NAME=${DATABASE_NAME:-chamilo}
+      - DATABASE_USER=${DATABASE_USER:-chamilo}
       - DATABASE_PASSWORD=${DATABASE_PASSWORD:?required in .env}
       - APP_ENV=prod
       - APP_DEBUG=0
@@ -31,8 +39,6 @@ services:
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1}
     depends_on:
       db:
-        condition: service_healthy
-      redis:
         condition: service_healthy
     # Everything the LMS writes at runtime: the installer's .env and config
     # files, JWT keys, uploads, themes, logs (see entrypoint.sh). Back it up
@@ -52,10 +58,10 @@ services:
   db:
     image: docker.io/library/mariadb:11
     environment:
-      - MARIADB_ROOT_PASSWORD=${MARIADB_ROOT_PASSWORD:?required in .env}
-      - MARIADB_DATABASE=chamilo
-      - MARIADB_USER=chamilo
-      - MARIADB_PASSWORD=${MARIADB_PASSWORD:?required in .env}
+      - MARIADB_ROOT_PASSWORD=${DATABASE_ROOT_PASSWORD:?required in .env}
+      - MARIADB_DATABASE=${DATABASE_NAME:-chamilo}
+      - MARIADB_USER=${DATABASE_USER:-chamilo}
+      - MARIADB_PASSWORD=${DATABASE_PASSWORD:?required in .env}
     volumes:
       - db_data:/var/lib/mysql
     # "ready to accept connections" — used by chamilo's depends_on
@@ -71,18 +77,6 @@ services:
       start_period: 30s
     restart: unless-stopped
 
-  redis:
-    image: docker.io/library/redis:7
-    volumes:
-      - redis_data:/data
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-    restart: unless-stopped
-
 volumes:
   chamilo_data:
   db_data:
-  redis_data:

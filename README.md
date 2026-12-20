@@ -28,7 +28,7 @@ The container runs two processes:
 # 1. Provide a local .env (gitignored; template in .env.example)
 cp .env.example .env
 
-# 2. Build the image and start the full stack (app + MariaDB + Redis)
+# 2. Build the image and start the full stack (app + MariaDB)
 docker compose up -d --build
 
 # Open the LMS
@@ -43,22 +43,24 @@ Environment variables (read by the Symfony app — see `.env.dist` of the LMS):
 
 | Variable           | Default | Notes |
 |--------------------|---------|-------|
-| `DATABASE_HOST`    | `db`    | FQDN of the database service |
-| `DATABASE_PORT`    | `3306`  | |
-| `DATABASE_NAME`    | `chamilo` | |
-| `DATABASE_USER`    | `chamilo` | |
+| `DATABASE_HOST`    | `db`    | in compose, only settable with `docker-compose.external-db.yml` |
+| `DATABASE_PORT`    | `3306`  | same |
+| `DATABASE_NAME`    | `chamilo` | can be set in `.env` |
+| `DATABASE_USER`    | `chamilo` | can be set in `.env` |
 | `DATABASE_PASSWORD`| from `.env` | required in `.env` |
+| `DATABASE_DRIVER`  | `pdo_mysql` | see [Choosing the database](#choosing-the-database) |
 | `APP_ENV`          | `prod`  | `dev` for verbose error pages |
 | `APP_SECRET`       | from `.env` | required in `.env`, 32+ chars |
 
 > **Note:** the app reads `DATABASE_*`, not `DB_*`. Earlier compose examples
 > used `DB_*`, which the LMS ignores.
 >
-> **Secrets:** the 4 sensitive values (`DATABASE_PASSWORD`, `MARIADB_ROOT_PASSWORD`,
-> `MARIADB_PASSWORD`, `APP_SECRET`) come from a gitignored `.env`
+> **Secrets:** the 3 sensitive values (`DATABASE_PASSWORD`,
+> `DATABASE_ROOT_PASSWORD`, `APP_SECRET`) come from a gitignored `.env`
 > (template in `.env.example`). The compose uses `${VAR:?required in .env}`,
 > so a missing value fails at parse time instead of silently using a weak
-> default.
+> default. `DATABASE_ROOT_PASSWORD` is only used by the `db` service, not by
+> the app.
 
 ## Choosing the PHP version
 
@@ -73,9 +75,63 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 |-----|----------------------|--------|
 | 8.3 | end of 2027 | Default. The version Chamilo's own CI runs. Tested here on every change. |
 | 8.4 | end of 2028 | Tested here on every change. Chamilo lists it as supported, but its own CI does not run it yet (as of v3.0.2). |
-| 8.5 | end of 2029 | Not available yet: two packages locked by Chamilo v3.0.2 exclude it (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+| 8.5 | end of 2029 | Experimental: built and tested in CI, but failures don't block changes. Chamilo is packaged and locked for PHP 8.3, and two locked packages exclude 8.5 (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+| 8.6 | — | Experimental, same as 8.5. |
 
 Chamilo 3 needs PHP 8.3 or later.
+
+## Choosing the database
+
+The image supports three backends, chosen **when the container starts** with
+`DATABASE_DRIVER` (the Doctrine driver name). One image serves all of them;
+no rebuild is needed.
+
+| `DATABASE_DRIVER` | Backend | Notes |
+|---|---|---|
+| `pdo_mysql` (default) | MySQL and MariaDB | Configured by `DATABASE_HOST`, `_PORT`, `_NAME`, `_USER`, `_PASSWORD`. This is what `docker-compose.yml` runs (MariaDB 11). |
+| `pdo_pgsql` | PostgreSQL | Beta in the LMS. Same `DATABASE_*` variables, port 5432. |
+| `pdo_sqlite` | SQLite | Beta in the LMS. A file on the state volume (`/var/lib/chamilo/data/`); no database server. |
+
+`DATABASE_SERVER_VERSION` (optional) tells Doctrine the server version, as it
+appears in `config/packages/doctrine.yaml` (default `8.0.32`; the web installer
+detects and pins the real one). Examples: `11.4.2-MariaDB`, `8.0.32`, or the
+major version for PostgreSQL (`17`).
+
+The LMS's `doctrine.yaml` hardcodes `pdo_mysql` and lets a `DATABASE_URL`
+override it. For `pdo_pgsql` and `pdo_sqlite` the entrypoint therefore builds
+that `DATABASE_URL` from the `DATABASE_*` variables, in the format the web
+installer writes. A `DATABASE_URL` you set yourself is left alone.
+
+```bash
+# SQLite: one container, no database service
+docker run -d -p 80:80 -v chamilo:/var/lib/chamilo \
+  -e DATABASE_DRIVER=pdo_sqlite -e APP_SECRET=... chamilo-lms
+```
+
+With compose, add one of these files to `docker-compose.yml` (see
+[SETUP.md](SETUP.md#choosing-the-database)):
+
+| Database | Extra compose file |
+|---|---|
+| MariaDB 11 (default) | none |
+| MySQL 8.4 | `docker-compose.mysql.yml` |
+| PostgreSQL 17 (beta in the LMS) | `docker-compose.postgresql.yml` |
+| Your own server | `docker-compose.external-db.yml` |
+
+In the web installer, pick the same backend in the database step: the setting
+does not preselect it, because the installer's form cannot be set from outside.
+
+**Needs a newer LMS than the pinned `v3.0.2`.** `v3.0.2` only supports
+MySQL/MariaDB; SQLite and PostgreSQL exist on the LMS's `master`. On a build
+that cannot do it, the container refuses to start with a message saying so.
+Until a release has them, build from a `master` commit:
+
+```bash
+docker build --build-arg CHAMILO_LMS_REF=<full-40-char-sha> -t chamilo-lms .
+```
+
+MSSQL and Oracle are not supported: the LMS has no code for them yet, and
+their PHP drivers are proprietary downloads this image does not ship.
 
 ## Releasing a new LMS version
 
@@ -126,24 +182,33 @@ docker build --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms \
 
 ## Requirements
 
-- A MariaDB/MySQL database (provided by `docker-compose.yml` as the `db` service)
+- A MariaDB or MySQL database (compose provides one as the `db` service), or
+  PostgreSQL or SQLite with a Chamilo version that supports them
 - Port 80 (HTTP)
-- Optional: Redis for sessions/caching (provided as the `redis` service)
+- **Redis is not included.** Chamilo doesn't use it by default: cache and locks
+  work without it. The image has no PHP Redis extension and compose starts no
+  Redis service, so setting `LOCK_DSN=redis://…` will not work as is. If you
+  need Redis, for example to run several Chamilo servers, add the extension in
+  your own image and run your own Redis server.
 
 ## Tests
 
 `tests/smoke.sh <image>` runs a built image without a database and checks the
 web tier, PHP settings, the state volume, command handling and supervision.
 `tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
-checks that pages render, and checks that a new container keeps the
-installation. CI runs both on every push and pull request,
-for each tested PHP version. For an image built with a non-default version,
+checks that pages render and that the admin can log in, and checks that a new
+container keeps the installation. CI runs both on every push and pull request,
+for each tested PHP version, and the MySQL installation on PHP 8.3. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.
+`DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>` (or `pdo_sqlite`) runs the
+install against another backend; the image's LMS must support it.
+`DB_SERVER=mysql tests/install.sh <image>` uses MySQL instead of MariaDB.
 
 ## Image size
 
-~1.3 GB (LMS source + built front-end assets + prod-only vendor + PHP +
-nginx). Node and `node_modules` stay in the build stage. Dev-only Composer
+~1.2 GB (LMS source + built front-end assets + prod-only vendor + PHP +
+nginx). Node and `node_modules` stay in the build stage. The packages only
+needed to compile the PHP extensions are removed. Dev-only Composer
 packages are stripped at build time (see the
 Dockerfile's two-step `composer install`), and the nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous

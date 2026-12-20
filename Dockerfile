@@ -56,31 +56,58 @@ FROM php:${PHP_VER}-fpm
 # git is intentionally omitted — every Composer dependency in composer.lock
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
 # the PHP zip extension instead of cloning.
+# The -dev packages are only needed to compile the extensions: the end of this
+# RUN keeps the libraries the extensions link to and removes the rest (~75 MB).
+# It must stay one RUN, or the removed files remain in the earlier layer.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
       nginx \
+    && keep="$(apt-mark showmanual)" \
+    && apt-get install -y --no-install-recommends \
       libicu-dev \
+      libfreetype-dev \
+      libjpeg62-turbo-dev \
+      libwebp-dev \
       libldap-dev \
       libpng-dev \
       libonig-dev \
+      libpq-dev \
       libxml2-dev \
       libxslt1-dev \
       libzip-dev \
+    # opcache is built into PHP core from 8.5; before that it is an extension.
+    && if php -r 'exit(PHP_VERSION_ID >= 80500 ? 0 : 1);'; then OPCACHE=; else OPCACHE=opcache; fi \
+    # mbstring: compiled into the base image up to 8.5, but not in 8.6's.
+    && if php -m | grep -qx mbstring; then MBSTRING=; else MBSTRING=mbstring; fi \
+    # Unless told otherwise, gd has no JPEG, WebP or FreeType. The LMS sends every
+    # uploaded image through gd, and draws the contact form's captcha with it.
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) \
       bcmath \
       exif \
       gd \
       intl \
       ldap \
-      opcache \
+      $MBSTRING \
+      $OPCACHE \
       pdo \
       pdo_mysql \
+      pdo_pgsql \
       soap \
       xsl \
       zip \
-    && pecl install --onlyreqdeps --force redis \
-    && docker-php-ext-enable redis \
+    # Mark the packages that own the linked libraries as wanted, purge the rest.
+    && extdir="$(php -r 'echo ini_get("extension_dir");')" \
+    && apt-mark auto '.*' > /dev/null \
+    && apt-mark manual $keep > /dev/null \
+    && ldd "$extdir"/*.so \
+      | awk '/=> \// { sub("^/(usr/)?", "", $3); print "*" $3 }' | sort -u \
+      | xargs -r dpkg-query --search | cut -d: -f1 | sort -u \
+      | xargs -r apt-mark manual \
+    && apt-get purge -y --auto-remove \
+    # A missing library would only show up as a PHP startup warning.
+    && ! ldd "$extdir"/*.so | grep 'not found' \
     && rm -rf /var/lib/apt/lists/*
 
 # Layer order matters for build caching: everything above the big source +
@@ -131,6 +158,10 @@ COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/compos
 # In ONE layer the chown acts on in-layer files: no copy-up.
 # (No real caching is lost: a ref change rebuilds all of these steps anyway,
 # so the work is identical — only the layer count differs.)
+# These ARGs look unused but must stay: podman does not notice that the mounted
+# stage changed and would reuse this layer, i.e. ship the previous LMS version.
+ARG CHAMILO_LMS_REF
+ARG NODE_VER
 RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
     mkdir -p /app \
     && cp -a /mnt/lms /app/chamilo-lms \

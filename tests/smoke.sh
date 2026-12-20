@@ -59,6 +59,16 @@ check "FPM post_max_size"       "post_max_size=64M"       "$(grep post_max_size 
 check "FPM display_errors"      "display_errors="         "$(grep display_errors <<<"$ini")"
 check "FPM memory_limit"        "memory_limit=256M"       "$(grep memory_limit <<<"$ini")"
 
+# --- Image formats: the installer only checks that gd is there ----------------
+check "gd writes and reads JPEG, WebP, PNG" "jpeg webp png" "$(in_app php -r '
+    foreach (["jpeg", "webp", "png"] as $f) {
+        if (!function_exists("image$f")) continue;
+        ob_start(); ("image$f")(imagecreatetruecolor(8, 8)); $data = ob_get_clean();
+        if (@imagecreatefromstring($data)) $ok[] = $f;
+    }
+    echo implode(" ", $ok ?? []);' 2>/dev/null || true)"
+check "gd draws text with fonts (FreeType)" yes "$(in_app php -r 'echo function_exists("imagettftext") ? "yes" : "no";')"
+
 # --- Persistent state ----------------------------------------------------------
 for p in .env config/jwt config/storage_keys config/settings_overrides.yaml var/upload var/themes var/log; do
     check "$p links into the volume" "/var/lib/chamilo" "$(in_app readlink "/app/chamilo-lms/$p" | cut -d/ -f1-4)"
@@ -86,6 +96,14 @@ docker rm -f "$NAME" >/dev/null
 # --- Other commands run instead of the web tier ------------------------------
 out=$(timeout 60 docker run --rm -v "$VOL:/var/lib/chamilo" "$IMAGE" php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null || true)
 check "custom command runs, expected PHP version" "$PHP_VER" "$out"
+
+# --- Database backend setting --------------------------------------------------
+out=$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$DATABASE_DRIVER"' 2>/dev/null || true)
+check "DATABASE_DRIVER defaults to pdo_mysql" "pdo_mysql" "$out"
+out=$(timeout 60 docker run --rm -e DATABASE_DRIVER=oracle "$IMAGE" true 2>&1 >/dev/null || true)
+check "unknown DATABASE_DRIVER is refused" "yes" "$(case $out in *"unsupported DATABASE_DRIVER"*) echo yes;; esac)"
+out=$(timeout 60 docker run --rm "$IMAGE" php -r 'echo extension_loaded("pdo_mysql") && extension_loaded("pdo_pgsql") && extension_loaded("pdo_sqlite") ? "yes" : "no";' 2>/dev/null || true)
+check "PDO drivers for MySQL, PostgreSQL and SQLite are present" "yes" "$out"
 
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; exit 1; fi

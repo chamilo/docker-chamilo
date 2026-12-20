@@ -1,0 +1,15 @@
+# A database server of your own: no `db` service is started. Set
+# DATABASE_HOST in .env and use this file together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.external-db.yml up -d --build
+#
+# Needs Docker Compose 2.24 or later (for !reset). See "Choosing the database"
+# in SETUP.md.
+services:
+  chamilo:
+    environment:
+      - DATABASE_HOST=${DATABASE_HOST:?required in .env with docker-compose.external-db.yml}
+      - DATABASE_PORT=${DATABASE_PORT:-3306}
+    depends_on: !reset {}
+
+  db: !reset null
