@@ -17,13 +17,13 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | File | Purpose |
 |------|---------|
 | `Dockerfile` | Two stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). Final (PHP-FPM): copies that tree in, installs Composer deps, nginx, PHP settings. |
-| `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`. |
+| `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
-| `tests/smoke.sh` | Image checks without a DB: web tier, PHP settings, state volume, supervision, commands. |
+| `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 

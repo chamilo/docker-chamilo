@@ -50,6 +50,15 @@ check "front-end build present"           200 "$(http /build/entrypoints.json)"
 check "dotfiles denied"                   403 "$(http /.env)"
 check "no X-Powered-By header"            "" "$(curl -sI "http://127.0.0.1:$PORT/" | grep -i '^x-powered-by' || true)"
 
+# The host PHP sees: with the client's port (Chamilo builds its addresses from
+# it), but from the request line when a request has both (Debian's precaution).
+in_app sh -c 'echo "<?php echo \$_SERVER[\"HTTP_HOST\"];" > public/smoke-host.php'
+check "PHP gets the port of the Host header" "chamilo.test:8080" \
+    "$(curl -s -H 'Host: chamilo.test:8080' "http://127.0.0.1:$PORT/smoke-host.php")"
+check "PHP gets the host of an absolute address" "good.test" \
+    "$(curl -s -H 'Host: evil.test' --request-target 'http://good.test/smoke-host.php' "http://127.0.0.1:$PORT/")"
+in_app rm -f public/smoke-host.php
+
 # --- PHP settings, as the web tier (FPM) sees them ---------------------------
 in_app sh -c 'echo "<?php foreach ([\"upload_max_filesize\",\"post_max_size\",\"display_errors\",\"memory_limit\"] as \$k) echo \$k, \"=\", ini_get(\$k), \"\n\";" > public/smoke-ini.php'
 ini=$(curl -s "http://127.0.0.1:$PORT/smoke-ini.php")
