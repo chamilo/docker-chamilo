@@ -84,13 +84,24 @@ check "installer-written yaml survives"           "# smoke" "$(in_app cat /app/c
 check "shipped themes seeded into the volume"     yes "$(in_app sh -c '[ -d /var/lib/chamilo/themes/chamilo ] && echo yes')"
 check "uploads writable by the FPM user"          ok "$(in_app su -s /bin/sh www-data -c 'touch /app/chamilo-lms/var/upload/.w && echo ok')"
 
-# --- Supervision: if PHP-FPM dies, the container must stop -------------------
-in_app sh -c 'kill $(cat /proc/[0-9]*/stat | awk "\$2==\"(php-fpm)\" && \$4==1 {print \$1}")'
-for _ in $(seq 1 20); do
-    [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = "false" ] && break
-    sleep 0.5
+# --- Supervision: if PHP-FPM or nginx dies, the container must stop, with an error
+for proc in php-fpm nginx; do
+    if [ "$proc" = nginx ]; then run; wait_healthy || bad "healthcheck never passed before stopping nginx"; fi
+    in_app sh -c 'kill $(cat /proc/[0-9]*/stat | awk -v p="($1)" "\$2==p && \$4==1 {print \$1}")' sh "$proc"
+    for _ in $(seq 1 20); do
+        [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" = "false" ] && break
+        sleep 0.5
+    done
+    check "container stops when $proc dies" "false, with an error" \
+        "$(docker inspect -f '{{.State.Running}}, {{if .State.ExitCode}}with an error{{else}}without error{{end}}' "$NAME")"
+    docker rm -f "$NAME" >/dev/null
 done
-check "container stops when PHP-FPM dies" false "$(docker inspect -f '{{.State.Running}}' "$NAME")"
+
+# --- docker stop: a clean end, well before docker would kill the container -------
+run
+wait_healthy || bad "healthcheck never passed before docker stop"
+docker stop -t 30 "$NAME" >/dev/null
+check "docker stop ends the container cleanly" 0 "$(docker inspect -f '{{.State.ExitCode}}' "$NAME")"
 docker rm -f "$NAME" >/dev/null
 
 # --- Other commands run instead of the web tier ------------------------------

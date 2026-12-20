@@ -148,6 +148,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    ownership); FPM workers run as `www-data`, which owns the app tree and the
    volume. Files created by hand as root under the volume will not be writable
    by the LMS.
+   It is plain POSIX `sh` (dash on Debian), like `healthcheck.sh`: no
+   `wait -n`, `${!var}`, `local` or `[[ ]]`. After editing either, run
+   `checkbashisms --posix --extra` and `shellcheck -s sh` on it.
 8. **MariaDB's first start.** The image initialises the database with a
    temporary server that answers `mariadb-admin ping` but refuses network
    connections. Wait with the image's `healthcheck.sh --connect
