@@ -4,14 +4,21 @@
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
 #
-# Three stages:
+# Three stages, plus one per system for PHP:
 #   assets : Node — fetch the source at the pinned ref and build the front-end
 #            (webpack Encore -> public/build/). Without it every page of an
 #            installed LMS fails ("entrypoints.json does not exist").
 #   php    : the official PHP image + extensions + nginx, compilers removed.
+#            It is php-debian or php-alpine, chosen with PHP_OS.
 #   final  : a copy of the php stage's files + the built source + Composer
 #            dependencies.
 ARG PHP_VER=8.3
+# System the final image is based on: `debian` (default) or `alpine` (smaller,
+# experimental: see README.md).
+ARG PHP_OS=debian
+# PHP extensions the LMS needs, for both systems. opcache and mbstring are added
+# below, for the PHP versions that don't have them built in.
+ARG PHP_EXTENSIONS="bcmath exif gd intl ldap pdo pdo_mysql pdo_pgsql soap xsl zip"
 # Node major for the asset build. Must ship corepack (Node <= 24), which runs
 # the yarn version the LMS pins (packageManager in its package.json).
 ARG NODE_VER=24
@@ -49,8 +56,9 @@ RUN curl -fsSL "https://github.com/${CHAMILO_LMS_REPO}/archive/${CHAMILO_LMS_REF
     && test -f public/build/entrypoints.json \
     && rm -rf node_modules .yarn/cache /root/.cache /root/.yarn
 
-# --- php ----------------------------------------------------------------------
-FROM php:${PHP_VER}-fpm AS php
+# --- php on Debian --------------------------------------------------------------
+FROM php:${PHP_VER}-fpm AS php-debian
+ARG PHP_EXTENSIONS
 
 # System packages + PHP extensions the LMS needs.
 #   curl/ca-certificates : Composer zip dists (TLS); the healthcheck
@@ -102,19 +110,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     # uploaded image through gd, and draws the contact form's captcha with it.
     && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
     && docker-php-ext-install -j$(nproc) \
-      bcmath \
-      exif \
-      gd \
-      intl \
-      ldap \
+      $PHP_EXTENSIONS \
       $MBSTRING \
       $OPCACHE \
-      pdo \
-      pdo_mysql \
-      pdo_pgsql \
-      soap \
-      xsl \
-      zip \
     # Mark the packages that own the linked libraries as wanted, purge the rest.
     && extdir="$(php -r 'echo ini_get("extension_dir");')" \
     && apt-mark auto '.*' > /dev/null \
@@ -129,11 +127,58 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ! ldd "$extdir"/*.so /usr/local/bin/php /usr/local/sbin/php-fpm | grep 'not found' \
     && rm -rf /var/lib/apt/lists/*
 
+# --- php on Alpine --------------------------------------------------------------
+# The same as above with Alpine's packages. The official Alpine image has no
+# compilers, so here they are installed and removed too.
+FROM php:${PHP_VER}-fpm-alpine AS php-alpine
+ARG PHP_EXTENSIONS
+#   coreutils       : entrypoint.sh needs its `cp -n`; Alpine's own silently skips
+#                     folders that exist
+#   icu-data-full   : all languages for the intl extension (Alpine's default is English only)
+#   setpriv, shadow : entrypoint.sh's development mode (Alpine's own setpriv
+#                     can't change the user, and it has no usermod)
+# The virtual package must be called .phpize-deps: docker-php-ext-install looks
+# for that name and would otherwise install and remove the compilers itself.
+RUN apk add --no-cache ca-certificates coreutils curl icu-data-full nginx setpriv shadow \
+    && apk add --no-cache --virtual .phpize-deps \
+      $PHPIZE_DEPS \
+      freetype-dev \
+      icu-dev \
+      libjpeg-turbo-dev \
+      libpng-dev \
+      libpq-dev \
+      libwebp-dev \
+      libxml2-dev \
+      libxslt-dev \
+      libzip-dev \
+      oniguruma-dev \
+      openldap-dev \
+    && if php -r 'exit(PHP_VERSION_ID >= 80500 ? 0 : 1);'; then OPCACHE=; else OPCACHE=opcache; fi \
+    && if php -m | grep -qx mbstring; then MBSTRING=; else MBSTRING=mbstring; fi \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
+    && docker-php-ext-install -j$(nproc) $PHP_EXTENSIONS $MBSTRING $OPCACHE \
+    # Keep the libraries the extensions link to.
+    && apk add --no-cache $(scanelf --needed --nobanner --format '%n#p' --recursive "$(php -r 'echo ini_get("extension_dir");')" \
+      | tr ',' '\n' | sort -u | sed 's/^/so:/') \
+    && apk del --no-network .phpize-deps \
+    # nginx: read the vhost from conf.d inside http{}, and run as www-data, as on Debian.
+    && sed -i -e '/^include .*conf\.d/d' -e 's/http\.d/conf.d/' -e 's/^user .*/user www-data;/' /etc/nginx/nginx.conf \
+    && rm -rf /etc/nginx/http.d /etc/nginx/conf.d && mkdir /etc/nginx/conf.d \
+    # Same user number as on Debian, so that a volume works with both images.
+    && sed -i 's/^www-data:x:82:82:/www-data:x:33:33:/' /etc/passwd \
+    && sed -i 's/^www-data:x:82:/www-data:x:33:/' /etc/group \
+    && chown -R www-data:www-data /var/lib/nginx /var/log/nginx
+
+# --- php ----------------------------------------------------------------------
+# The one PHP_OS picks (COPY --from doesn't expand variables).
+FROM php-${PHP_OS} AS php
+
 # --- final --------------------------------------------------------------------
 # An empty image, so that the layers of the official PHP image (353 MB of
 # compilers) are not part of this one. FROM scratch inherits no settings: these
 # are the official image's, less the ones only used to compile PHP itself.
-# PHPIZE_DEPS lists the packages to install before adding a PHP extension.
+# PHPIZE_DEPS lists the packages to install before adding a PHP extension. Alpine
+# also needs dpkg, left out because on Debian these packages get purged afterwards.
 FROM scratch
 COPY --from=php / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

@@ -62,7 +62,10 @@ jobs:
           # Dockerfile's PHP_VER, which is also what dep-drift.yml builds.
           # 8.5 and 8.6 are experimental: Chamilo ships its vendor/ locked for 8.3
           # (config.platform.php), so a failure there is information, not a blocker.
-          default='{"php":"8.3"}'
+          # Alpine is experimental too, and tested with the default version only.
+          # It is built whenever Debian's default is: the scripts of the image
+          # run with other tools there.
+          default='{"php":"8.3"},{"php":"8.3","os":"alpine","experimental":true}'
           all="[$default,"'{"php":"8.4"},{"php":"8.5","experimental":true},{"php":"8.6","experimental":true}]'
 
           # A pull request is checked out merged into its base (HEAD^1).
@@ -142,7 +145,7 @@ jobs:
           checkbashisms --posix --extra "${posix[@]}"
 
   docker-build:
-    name: Build image (PHP ${{ matrix.php }})
+    name: Build image (PHP ${{ matrix.php }}${{ matrix.os == 'alpine' && ', Alpine' || '' }})
     needs: changes
     if: needs.changes.outputs.include != '[]'
     runs-on: ubuntu-latest
@@ -175,6 +178,7 @@ jobs:
           load: true
           build-args: |
             PHP_VER=${{ matrix.php }}
+            PHP_OS=${{ matrix.os || 'debian' }}
           tags: chamilo-lms-ci:ci
           # Layer cache in the GitHub Actions cache. mode=max also stores the
           # assets (Node) stage, the slowest part. A run that doesn't change
@@ -186,12 +190,12 @@ jobs:
           #
           # Disk: the Actions cache is capped at 10 GB per repo (LRU, entries
           # unused for 7 days are dropped) and one mode=max entry is ~1.5-2 GB;
-          # there is one per PHP version (scope), so they don't overwrite each other.
+          # there is one per PHP version and system (scope), so they don't overwrite each other.
           # So only pushes to master WRITE it; PRs (incl. from forks) and other
           # branches only READ master's entry. Otherwise each PR branch would
           # store its own copy and a few open PRs could evict master's.
-          cache-from: type=gha,scope=php-${{ matrix.php }}
-          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master') && format('type=gha,mode=max,scope=php-{0}', matrix.php) || '' }}
+          cache-from: type=gha,scope=php-${{ matrix.php }}${{ matrix.os == 'alpine' && '-alpine' || '' }}
+          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/master') && format('type=gha,mode=max,scope=php-{0}{1}', matrix.php, matrix.os == 'alpine' && '-alpine' || '') || '' }}
 
       # The image must also start and serve: web tier, PHP settings, the state
       # volume, command handling and supervision (see tests/smoke.sh).

@@ -16,6 +16,8 @@ services:
       args:
         # PHP version, optionally set in .env (8.3 or 8.4; see README.md).
         PHP_VER: ${PHP_VER:-8.3}
+        # System of the image, optionally set in .env (debian or alpine; see README.md).
+        PHP_OS: ${PHP_OS:-debian}
     ports:
       # HTTP_PORT lets several stacks run side by side (see dev/chamilo-dev).
       - "${HTTP_PORT:-80}:80"
