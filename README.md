@@ -80,6 +80,23 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 
 Chamilo 3 needs PHP 8.3 or later.
 
+## Debian or Alpine
+
+The image is based on Debian. An experimental Alpine version takes about 0.82 GB
+instead of 0.9 GB. Set `PHP_OS=alpine` in `.env` and run
+`docker compose up -d --build`, or without compose:
+
+```bash
+docker build --build-arg PHP_OS=alpine -t chamilo-lms:alpine .
+```
+
+Both use the same volume, so you can switch from one to the other.
+
+**Known problem on Alpine:** accented names of some downloaded files come out
+differently ("Évaluation élève" becomes "'Evaluation 'el`eve"), and a name
+entirely in Greek or Cyrillic becomes empty. Alpine's `iconv` converts them
+differently from Debian's.
+
 ## Choosing the database
 
 The image supports three backends, chosen **when the container starts** with
@@ -218,7 +235,7 @@ install against another backend; the image's LMS must support it.
 
 ## Image size
 
-~0.9 GB (LMS source + built front-end assets + production-only Composer
+~0.9 GB, or ~0.8 GB on Alpine (LMS source + built front-end assets + production-only Composer
 packages + PHP + nginx). Node, `node_modules` and the front-end's sources
 (`assets/`) stay in the build stage, and so do the compilers of the official PHP
 image. The nested `.git` of the LMS
@@ -241,3 +258,13 @@ RUN apt-get update \
 ```
 
 `apt-mark manual` keeps the library that the extension needs at runtime.
+
+On Alpine, `dpkg` is needed too:
+
+```dockerfile
+FROM chamilo-lms:alpine
+RUN apk add --no-cache gmp \
+    && apk add --no-cache --virtual .phpize-deps $PHPIZE_DEPS dpkg gmp-dev \
+    && docker-php-ext-install gmp \
+    && apk del --no-network .phpize-deps
+```
