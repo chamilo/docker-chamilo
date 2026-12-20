@@ -62,6 +62,9 @@ plain podman); the Node front-end build is the bulk of it. After that:
 Run both after any change to the Dockerfile, entrypoint, nginx or PHP settings.
 CI runs them on every push and pull request.
 
+Locally, build and test **one** PHP version: the default, or the one your
+change is about. Don't build the whole matrix: that is CI's job.
+
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
