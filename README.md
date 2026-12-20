@@ -180,6 +180,12 @@ docker build --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms \
              --build-arg CHAMILO_LMS_REF=<full-40-char-sha> -t chamilo-lms .
 ```
 
+## Developing Chamilo itself
+
+`dev/chamilo-dev up`, run from a Chamilo working tree, starts that tree in the
+container with its own database and port, so several trees run side by side.
+See "Developing Chamilo" in [SETUP.md](SETUP.md).
+
 ## Requirements
 
 - A MariaDB or MySQL database (compose provides one as the `db` service), or

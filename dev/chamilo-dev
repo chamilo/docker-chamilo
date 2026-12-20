@@ -1,0 +1,76 @@
+#!/bin/sh
+# Run a Chamilo working tree in this repo's container, one isolated stack per
+# tree: own database, own cache, own port. See "Developing Chamilo" in SETUP.md.
+#
+#   chamilo-dev up                 build the image if needed, install what the
+#                                  tree lacks (vendor/, public/build/), start
+#   chamilo-dev down               stop the stack (data kept)
+#   chamilo-dev destroy            stop it and delete its database volume
+#   chamilo-dev url                print the address
+#   chamilo-dev composer|yarn|console|php ...   run a tool in the stack
+#   chamilo-dev logs|ps|compose ...             plain docker compose, same project
+#
+# The tree is $CHAMILO_SRC, or the current directory. The port is $HTTP_PORT, or
+# one derived from the tree's name (18000-18999), so it stays the same.
+set -eu
+
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+CHAMILO_SRC=$(cd "${CHAMILO_SRC:-.}" && pwd)
+[ -f "$CHAMILO_SRC/composer.json" ] && [ -f "$CHAMILO_SRC/bin/console" ] \
+    || { echo "chamilo-dev: $CHAMILO_SRC is not a Chamilo working tree (run it from one, or set CHAMILO_SRC)" >&2; exit 1; }
+
+name=$(basename "$CHAMILO_SRC" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')
+COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name}
+HTTP_PORT=${HTTP_PORT:-$((18000 + $(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1) % 1000))}
+CHAMILO_UID=$(id -u)
+CHAMILO_GID=$(id -g)
+export CHAMILO_SRC COMPOSE_PROJECT_NAME HTTP_PORT CHAMILO_UID CHAMILO_GID
+
+# APP_SECRET: the one in .env if you set it, else a random one made once per
+# tree and kept outside the repo (never the template's placeholder).
+if [ -z "${APP_SECRET:-}" ] && ! grep -q '^APP_SECRET=.' "$HERE/.env" 2>/dev/null; then
+    secretfile=${XDG_STATE_HOME:-$HOME/.local/state}/chamilo-dev/$COMPOSE_PROJECT_NAME.secret
+    if [ ! -s "$secretfile" ]; then
+        mkdir -p "$(dirname "$secretfile")"
+        (umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$secretfile")
+    fi
+    APP_SECRET=$(cat "$secretfile")
+    export APP_SECRET
+fi
+
+# The repo's .env if there is one, else the template: its database passwords
+# are the well-known dev defaults, which is why the stack listens on loopback only.
+envfile=$HERE/.env
+[ -f "$envfile" ] || envfile=$HERE/.env.example
+
+dc() {
+    docker compose --project-directory "$HERE" --env-file "$envfile" \
+        -f "$HERE/docker-compose.yml" -f "$HERE/docker-compose.dev.yml" "$@"
+}
+
+cmd=${1:-}
+[ $# -eq 0 ] || shift
+case "$cmd" in
+    up)
+        dc build chamilo
+        [ -d "$CHAMILO_SRC/vendor" ] || dc run --rm --no-deps chamilo composer install
+        if [ ! -f "$CHAMILO_SRC/public/build/entrypoints.json" ]; then
+            dc run --rm node yarn install
+            dc run --rm node yarn dev
+        fi
+        dc up -d
+        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$HTTP_PORT/"
+        ;;
+    down) dc down ;;
+    destroy) dc down --volumes ;;
+    url) echo "http://localhost:$HTTP_PORT/" ;;
+    composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
+    console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo php bin/console "$@" ;;
+    yarn) dc run --rm node yarn "$@" ;;
+    logs | ps) dc "$cmd" "$@" ;;
+    compose) dc "$@" ;;
+    *)
+        sed -n '2,/^set -eu/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//' >&2
+        exit 2
+        ;;
+esac

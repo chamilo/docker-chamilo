@@ -1,0 +1,51 @@
+# Development: run a Chamilo working tree (a git worktree, say) in the container.
+# Use it together with docker-compose.yml, through dev/chamilo-dev, which sets
+# the variables below and gives every working tree its own project: its own
+# database volume, cache and port, so several can run at once.
+#
+#   dev/chamilo-dev up        # from the working tree, or CHAMILO_SRC=/path/to/tree
+#
+# The image still provides PHP, nginx and the extensions, but the code comes
+# from the working tree, so an edit shows at once (no rebuild). vendor/ and
+# public/build/ live in the tree too: run `chamilo-dev composer install` and
+# `chamilo-dev yarn dev` (or `yarn watch`) once.
+services:
+  chamilo:
+    # One image for all the stacks, instead of one build per project name.
+    image: chamilo-lms-dev
+    # Loopback only: this stack runs APP_ENV=dev with debug on. Replaces the
+    # base file's port (!override, Compose 2.24+, as in the other overrides).
+    ports: !override
+      - "127.0.0.1:${HTTP_PORT:?set by dev/chamilo-dev}:80"
+    volumes:
+      - ${CHAMILO_SRC:?set CHAMILO_SRC to the Chamilo working tree}:/app/chamilo-lms
+    environment:
+      # Same keys as the base file, so these replace its prod values.
+      - APP_ENV=dev
+      - APP_DEBUG=1
+      # www-data takes this uid/gid (see entrypoint.sh): files the LMS writes in
+      # the tree belong to you, and commands run as you, not as root.
+      - CHAMILO_UID=${CHAMILO_UID:-1000}
+      - CHAMILO_GID=${CHAMILO_GID:-1000}
+      # .env, uploads and logs stay in the tree instead of the state volume.
+      - CHAMILO_LINK_STATE=0
+      - COMPOSER_HOME=/tmp/composer
+
+  # Node, for the front-end build (public/build/). Not started by `up`:
+  #   docker compose ... run --rm node yarn install
+  node:
+    image: docker.io/library/node:24
+    profiles: [tools]
+    working_dir: /app
+    user: "${CHAMILO_UID:-1000}:${CHAMILO_GID:-1000}"
+    environment:
+      - HOME=/tmp
+    volumes:
+      - ${CHAMILO_SRC:?set CHAMILO_SRC to the Chamilo working tree}:/app
+    # corepack runs the yarn version the LMS pins; as a plain user it needs a
+    # directory of its own for the shims.
+    entrypoint:
+      - sh
+      - -c
+      - mkdir -p /tmp/bin && corepack enable --install-directory /tmp/bin && PATH=/tmp/bin:$$PATH exec "$$@"
+      - --

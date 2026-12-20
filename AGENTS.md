@@ -23,6 +23,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
+| `docker-compose.dev.yml`, `dev/chamilo-dev` | Development: mounts a Chamilo working tree over `/app/chamilo-lms`, one isolated stack (database, cache, port) per tree. See "Developing Chamilo" in `SETUP.md`. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
@@ -187,6 +188,16 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
     code for them, so they are not accepted.
     Test: `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image built from an LMS
     master SHA>`; the default pin (v3.0.2) can only run `pdo_mysql`.
+
+12. **Development mode is entrypoint switches, not a second image.**
+    `CHAMILO_UID`/`CHAMILO_GID` renumber `www-data` to the host user (and make
+    any other command run as it, via `setpriv`, not as root);
+    `CHAMILO_LINK_STATE=0` skips the state links, so `.env`, uploads and logs
+    stay in the mounted tree. Both are unset in production: the default path
+    is unchanged. The dev stack is `APP_ENV=dev` with debug, so it is published on
+    `127.0.0.1` only. `dev/chamilo-dev` needs `docker compose` (not podman-compose
+    yet). Several agents or sessions must each use their own `git worktree`:
+    the stacks are isolated, the tree is not.
 
 ## Releasing a new LMS version
 
