@@ -37,6 +37,9 @@ services:
       # the proxy's address (or PRIVATE_SUBNETS) so the app trusts its
       # X-Forwarded-* headers and builds https:// links.
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-127.0.0.1}
+      # Optional: the host names the site answers to, as patterns separated by
+      # commas (see .env.example). Requests for any other host are refused.
+      - SYMFONY_TRUSTED_HOSTS=${SYMFONY_TRUSTED_HOSTS:-}
     depends_on:
       db:
         condition: service_healthy

@@ -168,6 +168,10 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
 10. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
     it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
     the app trusts `X-Forwarded-Proto` and builds `https://` links.
+    To refuse other host names, `SYMFONY_TRUSTED_HOSTS` (Symfony reads it
+    itself; the LMS's `.env.dist` suggests `TRUSTED_HOSTS`, which nothing
+    reads). Empty means no check, which is what compose passes when `.env`
+    doesn't set it.
 11. **Database backend = `DATABASE_DRIVER`, applied by the entrypoint.** The
     LMS's `config/packages/doctrine.yaml` hardcodes `driver: pdo_mysql` and
     lets `DATABASE_URL` override it, so for `pdo_pgsql`/`pdo_sqlite` the
