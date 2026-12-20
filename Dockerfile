@@ -159,7 +159,9 @@ COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/compos
 # (No real caching is lost: a ref change rebuilds all of these steps anyway,
 # so the work is identical — only the layer count differs.)
 # These ARGs look unused but must stay: podman does not notice that the mounted
-# stage changed and would reuse this layer, i.e. ship the previous LMS version.
+# stage changed and would reuse this layer, i.e. ship the previous LMS version
+# (or, for CHAMILO_LMS_REPO, the code of another repository with the same ref).
+ARG CHAMILO_LMS_REPO
 ARG CHAMILO_LMS_REF
 ARG NODE_VER
 RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
