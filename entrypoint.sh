@@ -1,5 +1,5 @@
-#!/bin/bash
-# Container entrypoint.
+#!/bin/sh
+# Container entrypoint. Plain POSIX sh: the image's /bin/sh is dash, not bash.
 #
 # 1. Link the LMS's persistent state into the app tree (every start, any
 #    command), so `bin/console` sees the same .env, config and uploads as the
@@ -8,7 +8,7 @@
 #    stop the container as soon as either one exits, so the restart policy can
 #    bring it back instead of leaving a container that answers only 502s.
 #    Any other command runs as-is: `docker run <image> php -v`.
-set -euo pipefail
+set -eu
 
 APP=/app/chamilo-lms
 STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
@@ -34,7 +34,7 @@ STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
 #   a newer image ships and the volume lacks are added; files already on the
 #   volume are never overwritten (cp -n).
 link_dir() {
-    local src="$APP/$1" dst="$STATE/$2"
+    src="$APP/$1" dst="$STATE/$2"
     [ -L "$src" ] && return 0            # already linked (container restart)
     mkdir -p "$dst"
     if [ -d "$src" ]; then
@@ -50,7 +50,7 @@ link_dir() {
 #   it, the link dangles until the installer writes through it; until then the
 #   app sees no file, exactly as without the volume.
 link_file() {
-    local src="$APP/$1" dst="$STATE/$2"
+    src="$APP/$1" dst="$STATE/$2"
     [ -L "$src" ] && return 0
     if [ ! -e "$dst" ] && [ -e "$src" ]; then
         cp -a "$src" "$dst"
@@ -91,9 +91,8 @@ link_dir  var/data                         data
 #
 # An empty variable (compose passes `VAR=` for an unset ${VAR:-}) would count as
 # set and defeat those defaults, so unset the empty ones.
-for v in DATABASE_SERVER_VERSION DATABASE_URL; do
-    [ -n "${!v:-}" ] || unset "$v"
-done
+[ -n "${DATABASE_SERVER_VERSION:-}" ] || unset DATABASE_SERVER_VERSION
+[ -n "${DATABASE_URL:-}" ] || unset DATABASE_URL
 
 DATABASE_DRIVER=${DATABASE_DRIVER:-pdo_mysql}
 export DATABASE_DRIVER
@@ -139,10 +138,12 @@ php-fpm -F &
 fpm=$!
 nginx_pid=
 
+# Called by the trap below.
+# shellcheck disable=SC2329
 stop() {
     # Graceful stop for both (QUIT), then wait for them to finish.
-    kill -QUIT "$fpm" ${nginx_pid:+"$nginx_pid"} 2>/dev/null || true
-    wait || true
+    kill -s QUIT "$fpm" ${nginx_pid:+"$nginx_pid"} 2>/dev/null || true
+    wait "$fpm" ${nginx_pid:+"$nginx_pid"} || true
     exit 0
 }
 trap stop TERM INT QUIT
@@ -152,7 +153,7 @@ for _ in $(seq 1 150); do
     if php -r 'exit((@fsockopen("127.0.0.1", 9000) !== false) ? 0 : 1);' 2>/dev/null; then
         break
     fi
-    kill -0 "$fpm" 2>/dev/null || { echo "entrypoint: php-fpm exited during startup" >&2; exit 1; }
+    kill -s 0 "$fpm" 2>/dev/null || { echo "entrypoint: php-fpm exited during startup" >&2; exit 1; }
     sleep 0.2
 done
 php -r 'exit((@fsockopen("127.0.0.1", 9000) !== false) ? 0 : 1);' 2>/dev/null \
@@ -162,11 +163,22 @@ nginx -g 'daemon off;' &
 nginx_pid=$!
 
 # Whichever exits first takes the container down with it (non-zero), so the
-# restart policy restarts the whole pair.
-set +e
-wait -n "$fpm" "$nginx_pid"
-code=$?
-echo "entrypoint: $( kill -0 "$fpm" 2>/dev/null && echo nginx || echo php-fpm ) exited (status $code); stopping" >&2
-kill -QUIT "$fpm" "$nginx_pid" 2>/dev/null
-wait
-exit $(( code == 0 ? 1 : code ))
+# restart policy restarts the whole pair. sh has no `wait -n`, so check both
+# every second. The sleep runs in the background because a signal interrupts
+# `wait` at once, but not a command in the foreground.
+while kill -s 0 "$fpm" 2>/dev/null && kill -s 0 "$nginx_pid" 2>/dev/null; do
+    sleep 1 &
+    wait $! || true
+done
+if kill -s 0 "$fpm" 2>/dev/null; then
+    name=nginx dead=$nginx_pid alive=$fpm
+else
+    name=php-fpm dead=$fpm alive=$nginx_pid
+fi
+code=0
+wait "$dead" || code=$?
+echo "entrypoint: $name exited (status $code); stopping" >&2
+kill -s QUIT "$alive" 2>/dev/null || true
+wait "$alive" || true
+[ "$code" -ne 0 ] || code=1
+exit "$code"
