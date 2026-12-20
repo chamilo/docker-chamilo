@@ -94,8 +94,11 @@ Both use the same volume, so you can switch from one to the other.
 
 **Known problem on Alpine:** accented names of some downloaded files come out
 differently ("Évaluation élève" becomes "'Evaluation 'el`eve"), and a name
-entirely in Greek or Cyrillic becomes empty. Alpine's `iconv` converts them
-differently from Debian's.
+written only in Greek or Cyrillic becomes empty. PHP in the official Alpine
+images uses GNU libiconv instead of glibc's iconv, and Chamilo makes these
+names with `iconv()`, which each library handles its own way. The fix belongs
+in Chamilo:
+[chamilo-lms#10052](https://github.com/chamilo/chamilo-lms/issues/10052).
 
 ## Choosing the database
 
