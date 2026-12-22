@@ -134,7 +134,7 @@ time without sharing state.
 ```bash
 cd /path/to/chamilo-lms-worktree
 /path/to/docker-chamilo/dev/chamilo-dev up   # first run: image, composer, yarn (~10 min)
-# → http://localhost:<port>/  (printed; derived from the tree's name, or set HTTP_PORT)
+# → http://localhost:<port>/  (printed; derived from the tree's path, or set HTTP_PORT)
 ```
 
 The code comes from the tree, so edits show at once. `vendor/` and
@@ -147,12 +147,16 @@ chamilo-dev composer require ...    # composer in the container's PHP
 chamilo-dev down                    # stop; `destroy` also drops the database
 ```
 
-It runs with `APP_ENV=dev` and debug on, so it listens on `127.0.0.1` only, and
-uses a random `APP_SECRET` kept in `~/.local/state/chamilo-dev/` (or the one in
-your `.env`). Without a `.env` the database passwords are the template's defaults. The installer's `.env`, uploads and logs stay in
+It runs with `APP_ENV=dev` and debug on, so it listens on `127.0.0.1` only.
+Without a `.env`, the database passwords and `APP_SECRET` are the template's
+defaults. The installer's `.env`, uploads and logs stay in
 the tree (gitignored), not on the state volume, and the container runs as your
 uid, so you can edit every file it writes. The first start shows the web
 installer, as in the standard setup.
+
+It needs Docker running as root (the usual setup). With rootless Docker or
+podman, your uid in the container is not your uid on the host, so the container
+cannot write to the tree.
 
 What it does not isolate: the tree itself. Two sessions editing the same tree
 still conflict; give each its own `git worktree`.

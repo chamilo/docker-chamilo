@@ -11,7 +11,7 @@
 #   chamilo-dev logs|ps|compose ...             plain docker compose, same project
 #
 # The tree is $CHAMILO_SRC, or the current directory. The port is $HTTP_PORT, or
-# one derived from the tree's name (18000-18999), so it stays the same.
+# one derived from the tree's path (18000-18999), so it stays the same.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -20,26 +20,17 @@ CHAMILO_SRC=$(cd "${CHAMILO_SRC:-.}" && pwd)
     || { echo "chamilo-dev: $CHAMILO_SRC is not a Chamilo working tree (run it from one, or set CHAMILO_SRC)" >&2; exit 1; }
 
 name=$(basename "$CHAMILO_SRC" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')
-COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name}
-HTTP_PORT=${HTTP_PORT:-$((18000 + $(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1) % 1000))}
+# The path's checksum keeps trees with the same directory name apart: sharing a
+# project name would mean sharing (and destroying) one database.
+sum=$(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1)
+COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name-$sum}
+HTTP_PORT=${HTTP_PORT:-$((18000 + sum % 1000))}
 CHAMILO_UID=$(id -u)
 CHAMILO_GID=$(id -g)
 export CHAMILO_SRC COMPOSE_PROJECT_NAME HTTP_PORT CHAMILO_UID CHAMILO_GID
 
-# APP_SECRET: the one in .env if you set it, else a random one made once per
-# tree and kept outside the repo (never the template's placeholder).
-if [ -z "${APP_SECRET:-}" ] && ! grep -q '^APP_SECRET=.' "$HERE/.env" 2>/dev/null; then
-    secretfile=${XDG_STATE_HOME:-$HOME/.local/state}/chamilo-dev/$COMPOSE_PROJECT_NAME.secret
-    if [ ! -s "$secretfile" ]; then
-        mkdir -p "$(dirname "$secretfile")"
-        (umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$secretfile")
-    fi
-    APP_SECRET=$(cat "$secretfile")
-    export APP_SECRET
-fi
-
-# The repo's .env if there is one, else the template: its database passwords
-# are the well-known dev defaults, which is why the stack listens on loopback only.
+# The repo's .env if there is one, else the template: its passwords and APP_SECRET
+# are well-known dev defaults, which is why the stack listens on loopback only.
 envfile=$HERE/.env
 [ -f "$envfile" ] || envfile=$HERE/.env.example
 
