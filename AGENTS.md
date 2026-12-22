@@ -24,7 +24,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
 | `docker-compose.dev.yml`, `dev/chamilo-dev` | Development: mounts a Chamilo working tree over `/app/chamilo-lms`, one isolated stack (database, cache, port) per tree. See "Developing Chamilo" in `SETUP.md`. |
-| `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands. |
+| `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands, development switches. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
@@ -167,7 +167,8 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    for `environment` in list form. It doesn't expand variables inside
    `!override`. After changing a compose file, compare the
    merged result of `docker compose ... config` and `podman-compose ... config`
-   for each override. CI only checks Docker Compose.
+   for each override. CI only checks Docker Compose, except for the development
+   stack (gotcha 12), which it checks with both.
 10. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
     it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
     the app trusts `X-Forwarded-Proto` and builds `https://` links.
@@ -197,9 +198,11 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
     `CHAMILO_LINK_STATE=0` skips the state links, so `.env`, uploads and logs
     stay in the mounted tree. Both are unset in production: the default path
     is unchanged. The dev stack is `APP_ENV=dev` with debug, so it is published on
-    `127.0.0.1` only. `dev/chamilo-dev` needs `docker compose` (not podman-compose
-    yet) and a rootful engine: in a rootless one, `CHAMILO_UID` maps to another
-    uid on the host, which can't write to the tree. Several agents or sessions
+    `127.0.0.1` only (the script puts the address in `HTTP_PORT`). In a rootless
+    engine the script sets `CHAMILO_UID=0`, as the container's root is the host
+    user there; on a rootful one that would be the real root. It must work with
+    both `docker compose` and `COMPOSE=podman-compose`: CI checks the merged
+    files with both, but does not start the stack. Several agents or sessions
     must each use their own `git worktree`: the stacks are isolated, the tree is
     not.
 
@@ -232,6 +235,9 @@ need it).
 
 ## Repo hygiene
 
+- Update the docs in the same PR as the change: `README.md` (overview),
+  `SETUP.md` (setup and use), `.env.example` (settings), and this file (how the
+  repo works, gotchas). Check the comments in the changed files too.
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
 - The `-dev` packages that compile the PHP extensions, and the compilers of the

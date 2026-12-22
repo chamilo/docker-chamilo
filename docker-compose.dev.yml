@@ -13,10 +13,9 @@ services:
   chamilo:
     # One image for all the stacks, instead of one build per project name.
     image: chamilo-lms-dev
-    # Loopback only: this stack runs APP_ENV=dev with debug on. Replaces the
-    # base file's port (!override, Compose 2.24+, as in the other overrides).
-    ports: !override
-      - "127.0.0.1:${HTTP_PORT:?set by dev/chamilo-dev}:80"
+    # The port is the base file's: dev/chamilo-dev puts 127.0.0.1 in HTTP_PORT,
+    # as this stack runs APP_ENV=dev with debug on. (Not `ports: !override`:
+    # podman-compose doesn't expand variables in it.)
     volumes:
       - ${CHAMILO_SRC:?set CHAMILO_SRC to the Chamilo working tree}:/app/chamilo-lms
     environment:
@@ -30,9 +29,11 @@ services:
       # .env, uploads and logs stay in the tree instead of the state volume.
       - CHAMILO_LINK_STATE=0
       - COMPOSER_HOME=/tmp/composer
+      # In a rootless engine you are the container's root (see dev/chamilo-dev).
+      - COMPOSER_ALLOW_SUPERUSER=1
 
   # Node, for the front-end build (public/build/). Not started by `up`:
-  #   docker compose ... run --rm node yarn install
+  #   dev/chamilo-dev yarn install
   node:
     image: docker.io/library/node:24
     profiles: [tools]
@@ -40,6 +41,8 @@ services:
     user: "${CHAMILO_UID:-1000}:${CHAMILO_GID:-1000}"
     environment:
       - HOME=/tmp
+      # Without this, corepack asks before it downloads yarn, on every run.
+      - COREPACK_ENABLE_DOWNLOAD_PROMPT=0
     volumes:
       - ${CHAMILO_SRC:?set CHAMILO_SRC to the Chamilo working tree}:/app
     # corepack runs the yarn version the LMS pins; as a plain user it needs a
