@@ -212,10 +212,25 @@ install against another backend; the image's LMS must support it.
 
 ## Image size
 
-~1.2 GB (LMS source + built front-end assets + prod-only vendor + PHP +
-nginx). Node and `node_modules` stay in the build stage. The packages only
-needed to compile the PHP extensions are removed. Dev-only Composer
-packages are stripped at build time (see the
-Dockerfile's two-step `composer install`), and the nested `.git` of the LMS
+~0.9 GB (LMS source + built front-end assets + production-only Composer
+packages + PHP + nginx). Node and `node_modules` stay in the build stage, and so
+do the compilers of the official PHP image. The nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous
 approach is gone.
+
+### Adding a PHP extension
+
+The compilers must be installed first, for the time of the build. For example,
+for `gmp`:
+
+```dockerfile
+FROM chamilo-lms
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends $PHPIZE_DEPS libgmp-dev \
+    && docker-php-ext-install gmp \
+    && apt-mark manual libgmp10 \
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS libgmp-dev \
+    && rm -rf /var/lib/apt/lists/*
+```
+
+`apt-mark manual` keeps the library that the extension needs at runtime.
