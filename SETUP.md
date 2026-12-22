@@ -154,13 +154,27 @@ the tree (gitignored), not on the state volume, and the container runs as your
 uid, so you can edit every file it writes. The first start shows the web
 installer, as in the standard setup.
 
-It uses `docker compose`. For podman-compose, set `COMPOSE=podman-compose`
-(`export` it, to keep it for every command). Rootless Docker and podman work
-too: there, the stack runs as the container's root, which is your own user on
-the host.
+Always start it with `dev/chamilo-dev`: the script is what limits it to
+`127.0.0.1`. With `docker-compose.dev.yml` alone, the debug site would listen on
+every network interface.
 
-What it does not isolate: the tree itself. Two sessions editing the same tree
-still conflict; give each its own `git worktree`.
+### With podman
+
+The script uses `docker compose` unless told otherwise. For podman-compose:
+
+```bash
+export COMPOSE=podman-compose       # for every chamilo-dev command
+chamilo-dev up
+```
+
+Rootless engines work, and the script detects them: the stack then runs as the
+container's root, which is your own user on the host, so the files it writes are
+still yours.
+
+### Several sessions
+
+The stacks are isolated, the tree itself is not: two sessions editing the same
+tree still conflict. Give each its own `git worktree`.
 
 ## Production checklist
 

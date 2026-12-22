@@ -24,7 +24,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
 | `docker-compose.dev.yml`, `dev/chamilo-dev` | Development: mounts a Chamilo working tree over `/app/chamilo-lms`, one isolated stack (database, cache, port) per tree. See "Developing Chamilo" in `SETUP.md`. |
-| `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands. |
+| `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands, development switches. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
@@ -167,7 +167,8 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    for `environment` in list form. It doesn't expand variables inside
    `!override`. After changing a compose file, compare the
    merged result of `docker compose ... config` and `podman-compose ... config`
-   for each override. CI only checks Docker Compose.
+   for each override. CI only checks Docker Compose, except for the development
+   stack (gotcha 12), which it checks with both.
 10. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
     it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
     the app trusts `X-Forwarded-Proto` and builds `https://` links.
