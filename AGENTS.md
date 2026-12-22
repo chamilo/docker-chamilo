@@ -61,10 +61,11 @@ plain podman); the Node front-end build is the bulk of it. After that:
 ## Test
 
 Run both after any change to the Dockerfile, entrypoint, nginx or PHP settings.
-CI runs them on every push and pull request.
+CI runs them on pull requests and on `master`, when the change can affect the
+image (see "PHP versions").
 
 Locally, build and test **one** PHP version: the default, or the one your
-change is about. Don't build the whole matrix: that is CI's job.
+change is about. Don't build them all: that is CI's job.
 
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
@@ -217,14 +218,28 @@ and running both tests.
 
 ## PHP versions
 
-CI builds and tests each version in the `matrix` of
-`.github/workflows/build.yml`. To change the **default**, update all of:
-`ARG PHP_VER` in the `Dockerfile`, the fallback in `docker-compose.yml`, the
+The `changes` job of `.github/workflows/build.yml` lists the tested versions, and
+picks what CI builds from the files changed:
+
+| Changed | CI builds |
+|---------|-----------|
+| `Dockerfile` or `build.yml` | every tested PHP version |
+| anything else in the image or `tests/` | the default version |
+| only compose files, `dev/`, `.env.example` or other files outside the image | nothing (the compose files are still checked) |
+| only `*.md` | CI doesn't run |
+
+A file that CI doesn't know counts as part of the image. To build every version
+for any branch, start the workflow by hand (`gh workflow run build.yml --ref
+<branch>`). Pushes to other branches than `master` don't start it.
+
+To change the **default**, update all of:
+`ARG PHP_VER` in the `Dockerfile`, the fallback in `docker-compose.yml`,
+`default` in the `changes` job, the MySQL step's condition in `build.yml`, the
 cache scope in `.github/workflows/dep-drift.yml`, and the docs (`README.md`,
 `SETUP.md`, `.env.example`, this file). Keep the default on a version
 Chamilo's own CI runs.
 
-PHP 8.5 and 8.6 are experimental matrix entries (`continue-on-error`).
+PHP 8.5 and 8.6 are experimental (`continue-on-error`).
 Chamilo is packaged and locked for PHP 8.3; Composer doesn't complain on
 newer PHP because the LMS's `composer.json` sets `config.platform.php` to 8.3,
 so what the tests check is that the 8.3-locked code runs on the newer

@@ -1,10 +1,11 @@
 # CI: the image must build.
 #
 # This is a docker-only repo — the only build that matters is the image, built
-# with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG), once per
-# tested PHP version. This job runs on push, on pull requests and on manual
-# dispatch, then smoke-tests the result, catching breakages instead of finding
-# them at release time. The build alone catches:
+# with the pinned CHAMILO_LMS_REF (the Dockerfile's default ARG). The workflow
+# runs on pull requests, on pushes to master and on manual dispatch, and builds
+# only what the change can affect (see the `changes` job): every tested PHP
+# version, the default one, or nothing. It then smoke-tests the result, catching
+# breakages instead of finding them at release time. The build alone catches:
 #   * the `assets:install` memory OOM (see the memory_limit note in the
 #     Dockerfile), and
 #   * a broken source fetch (pinned ref no longer present upstream).
@@ -21,49 +22,80 @@ name: build
 # this check ever becomes required, drop paths-ignore (a skipped required check
 # blocks the merge).
 on:
+  # Only master: a push to a pull request's branch already runs the workflow
+  # for the pull request, and would build everything a second time. To check a
+  # branch that has no pull request, start the workflow by hand.
   push:
+    branches: [master]
     paths-ignore: ["**.md"]
-  # Pull requests from forks: a push to a fork runs CI in the fork, not here,
-  # so without this trigger an outside PR would show no build check at all.
   pull_request:
     paths-ignore: ["**.md"]
   workflow_dispatch:
 
-# Cancel in-progress runs when a new commit lands on the same branch.
+# Cancel in-progress runs when a new commit lands on the same branch. Not on
+# master: each run there only builds what its own push changed, so the next one
+# doesn't replace it.
 concurrency:
-  group: build-${{ github.ref }}
+  group: build-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
-  docker-build:
-    name: Build image (PHP ${{ matrix.php }})
+  # Which PHP versions to build, from the files changed.
+  changes:
+    name: Choose what to build
     runs-on: ubuntu-latest
-    # 8.5 and 8.6 are experimental: Chamilo ships its vendor/ locked for 8.3
-    # (config.platform.php), so a failure there is information, not a blocker.
-    continue-on-error: ${{ matrix.experimental == true }}
-    strategy:
-      # Let the other version finish: it shows whether a failure is PHP-specific.
-      fail-fast: false
-      matrix:
-        # The versions the README lists as tested. Must include the
-        # Dockerfile's default PHP_VER, which is what dep-drift.yml builds.
-        php: ["8.3", "8.4"]
-        include:
-          - php: "8.5"
-            experimental: true
-          - php: "8.6"
-            experimental: true
-    # A full build from scratch (LMS tarball + Composer) can exceed the
-    # default 1h job timeout on a cold cache; give it headroom.
-    timeout-minutes: 90
+    outputs:
+      include: ${{ steps.choose.outputs.include }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Choose the PHP versions
+        id: choose
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          # The versions the README lists as tested. The default is the
+          # Dockerfile's PHP_VER, which is also what dep-drift.yml builds.
+          # 8.5 and 8.6 are experimental: Chamilo ships its vendor/ locked for 8.3
+          # (config.platform.php), so a failure there is information, not a blocker.
+          default='{"php":"8.3"}'
+          all="[$default,"'{"php":"8.4"},{"php":"8.5","experimental":true},{"php":"8.6","experimental":true}]'
+
+          # A pull request is checked out merged into its base (HEAD^1).
+          case "$EVENT" in
+            pull_request) base=HEAD^1 ;;
+            push) base=$BEFORE ;;
+            *) base= ;;
+          esac
+
+          if [ -z "$base" ] || ! files=$(git diff --name-only --no-renames "$base" HEAD); then
+            why="started by hand, or no commit to compare with"; include=$all
+          # The PHP version, extensions and settings, and the LMS version.
+          elif grep -qxE 'Dockerfile|\.github/workflows/build\.yml' <<<"$files"; then
+            why="the Dockerfile or this workflow changed"; include=$all
+          # Anything else that isn't known to stay out of the image and its tests.
+          elif grep -qvxE '.*\.md|LICENSE|\.gitignore|\.env\.example|docker-compose.*\.yml|dev/.*|\.github/.*' <<<"$files"; then
+            why="files of the image or its tests changed, none specific to a PHP version"; include="[$default]"
+          else
+            why="nothing in the image or its tests changed"; include='[]'
+          fi
+          echo "$why: $include" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "include=$include" >> "$GITHUB_OUTPUT"
+
+  compose:
+    name: Check the compose files
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The compose files aren't used by the tests below: check that each
+      # The compose files aren't used by the image tests: check that each
       # database setup still parses and merges, with the template's settings.
       - name: Check the compose files
-        if: matrix.php == '8.3'
         env:
           DATABASE_HOST: db.example.test
           # Required by docker-compose.dev.yml; dev/chamilo-dev sets it.
@@ -77,7 +109,6 @@ jobs:
       # Same for the development stack, through its script and with both compose
       # tools. It runs with debug on: check that it listens on loopback only.
       - name: Check the development stack's settings
-        if: matrix.php == '8.3'
         run: |
           mkdir -p "$RUNNER_TEMP/tree/bin"
           touch "$RUNNER_TEMP/tree/composer.json" "$RUNNER_TEMP/tree/bin/console"
@@ -85,6 +116,24 @@ jobs:
           export CHAMILO_SRC="$RUNNER_TEMP/tree"
           COMPOSE="docker compose" dev/chamilo-dev compose config | grep 'host_ip: 127.0.0.1'
           COMPOSE=podman-compose dev/chamilo-dev compose config | grep -E '127\.0\.0\.1:[0-9]+:80$'
+
+  docker-build:
+    name: Build image (PHP ${{ matrix.php }})
+    needs: changes
+    if: needs.changes.outputs.include != '[]'
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ matrix.experimental == true }}
+    strategy:
+      # Let the other version finish: it shows whether a failure is PHP-specific.
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.include) }}
+    # A full build from scratch (LMS tarball + Composer) can exceed the
+    # default 1h job timeout on a cold cache; give it headroom.
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
 
       # Buildx builder for docker/build-push-action. Pinned to the latest
       # published minor (a bare major would float across minors on its own).

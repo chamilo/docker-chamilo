@@ -73,9 +73,9 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 
 | PHP | Security fixes until | Status |
 |-----|----------------------|--------|
-| 8.3 | end of 2027 | Default. The version Chamilo's own CI runs. Tested here on every change. |
-| 8.4 | end of 2028 | Tested here on every change. Chamilo lists it as supported, but its own CI does not run it yet (as of v3.0.2). |
-| 8.5 | end of 2029 | Experimental: built and tested in CI, but failures don't block changes. Chamilo is packaged and locked for PHP 8.3, and two locked packages exclude 8.5 (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
+| 8.3 | end of 2027 | Default. The version Chamilo's own CI runs. Tested here on every change to the image. |
+| 8.4 | end of 2028 | Tested here when the `Dockerfile` changes. Chamilo lists it as supported, but its own CI does not run it yet (as of v3.0.2). |
+| 8.5 | end of 2029 | Experimental: built and tested in CI like 8.4, but failures don't block changes. Chamilo is packaged and locked for PHP 8.3, and two locked packages exclude 8.5 (`phpoffice/phpspreadsheet`, `lcobucci/clock`). |
 | 8.6 | — | Experimental, same as 8.5. |
 
 Chamilo 3 needs PHP 8.3 or later.
@@ -204,8 +204,9 @@ See "Developing Chamilo" in [SETUP.md](SETUP.md).
 web tier, PHP settings, the state volume, command handling and supervision.
 `tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
 checks that pages render and that the admin can log in, and checks that a new
-container keeps the installation. CI runs both on every push and pull request,
-for each tested PHP version, and the MySQL installation on PHP 8.3. For an image built with a non-default version,
+container keeps the installation. CI runs both when a change can affect the
+image: on every tested PHP version if the `Dockerfile` changes, on PHP 8.3
+otherwise. The MySQL installation runs on PHP 8.3. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.
 `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image>` (or `pdo_sqlite`) runs the
 install against another backend; the image's LMS must support it.
