@@ -147,9 +147,9 @@ chamilo-dev composer require ...    # composer in the container's PHP
 chamilo-dev down                    # stop; `destroy` also drops the database
 ```
 
-It runs with `APP_ENV=dev` and debug on, so it listens on `127.0.0.1` only, and
-uses a random `APP_SECRET` kept in `~/.local/state/chamilo-dev/` (or the one in
-your `.env`). Without a `.env` the database passwords are the template's defaults. The installer's `.env`, uploads and logs stay in
+It runs with `APP_ENV=dev` and debug on, so it listens on `127.0.0.1` only.
+Without a `.env`, the database passwords and `APP_SECRET` are the template's
+defaults. The installer's `.env`, uploads and logs stay in
 the tree (gitignored), not on the state volume, and the container runs as your
 uid, so you can edit every file it writes. The first start shows the web
 installer, as in the standard setup.

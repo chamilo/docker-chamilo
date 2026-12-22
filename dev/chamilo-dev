@@ -29,20 +29,8 @@ CHAMILO_UID=$(id -u)
 CHAMILO_GID=$(id -g)
 export CHAMILO_SRC COMPOSE_PROJECT_NAME HTTP_PORT CHAMILO_UID CHAMILO_GID
 
-# APP_SECRET: the one in .env if you set it, else a random one made once per
-# tree and kept outside the repo (never the template's placeholder).
-if [ -z "${APP_SECRET:-}" ] && ! grep -q '^APP_SECRET=.' "$HERE/.env" 2>/dev/null; then
-    secretfile=${XDG_STATE_HOME:-$HOME/.local/state}/chamilo-dev/$COMPOSE_PROJECT_NAME.secret
-    if [ ! -s "$secretfile" ]; then
-        mkdir -p "$(dirname "$secretfile")"
-        (umask 077 && od -An -N32 -tx1 /dev/urandom | tr -d ' \n' > "$secretfile")
-    fi
-    APP_SECRET=$(cat "$secretfile")
-    export APP_SECRET
-fi
-
-# The repo's .env if there is one, else the template: its database passwords
-# are the well-known dev defaults, which is why the stack listens on loopback only.
+# The repo's .env if there is one, else the template: its passwords and APP_SECRET
+# are well-known dev defaults, which is why the stack listens on loopback only.
 envfile=$HERE/.env
 [ -f "$envfile" ] || envfile=$HERE/.env.example
 
