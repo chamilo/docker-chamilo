@@ -117,6 +117,18 @@ docker rm -f "$NAME" >/dev/null
 out=$(timeout 60 docker run --rm -v "$VOL:/var/lib/chamilo" "$IMAGE" php -r 'echo PHP_MAJOR_VERSION, ".", PHP_MINOR_VERSION;' 2>/dev/null || true)
 check "custom command runs, expected PHP version" "$PHP_VER" "$out"
 
+# --- Development switches (docker-compose.dev.yml) -------------------------------
+dev=(-e CHAMILO_UID=12345 -e CHAMILO_GID=12346 -e CHAMILO_LINK_STATE=0)
+out=$(timeout 60 docker run --rm "${dev[@]}" "$IMAGE" sh -c 'echo "$(id -un) $(id -u):$(id -g)"' 2>/dev/null || true)
+check "CHAMILO_UID/GID: commands run as that user" "www-data 12345:12346" "$out"
+docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" "${dev[@]}" "$IMAGE" >/dev/null
+wait_healthy || bad "healthcheck never passed with the development switches"
+in_app sh -c 'echo "<?php echo posix_geteuid(), \":\", posix_getegid();" > public/smoke-uid.php'
+check "CHAMILO_UID/GID: PHP runs as that user" "12345:12346" "$(curl -s "http://127.0.0.1:$PORT/smoke-uid.php")"
+check "CHAMILO_LINK_STATE=0: state stays in the tree" "no links" \
+    "$(in_app sh -c 'for p in .env config/jwt var/upload var/log; do [ ! -L "$p" ] || { echo "$p is a link"; exit; }; done; echo "no links"')"
+docker rm -f "$NAME" >/dev/null
+
 # --- Database backend setting --------------------------------------------------
 out=$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$DATABASE_DRIVER"' 2>/dev/null || true)
 check "DATABASE_DRIVER defaults to pdo_mysql" "pdo_mysql" "$out"

@@ -196,8 +196,10 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
     stay in the mounted tree. Both are unset in production: the default path
     is unchanged. The dev stack is `APP_ENV=dev` with debug, so it is published on
     `127.0.0.1` only. `dev/chamilo-dev` needs `docker compose` (not podman-compose
-    yet). Several agents or sessions must each use their own `git worktree`:
-    the stacks are isolated, the tree is not.
+    yet) and a rootful engine: in a rootless one, `CHAMILO_UID` maps to another
+    uid on the host, which can't write to the tree. Several agents or sessions
+    must each use their own `git worktree`: the stacks are isolated, the tree is
+    not.
 
 ## Releasing a new LMS version
 
