@@ -123,6 +123,40 @@ For a PostgreSQL server, also set `DATABASE_DRIVER=pdo_pgsql` and the port
   the site would start with an empty database. Between MariaDB and MySQL, dump
   the old database and import it into the new one first.
 
+## Developing Chamilo
+
+To work on Chamilo itself, run a working tree (a clone, or a git worktree)
+in this container instead of a pinned release. `dev/chamilo-dev` does it, one
+isolated stack per tree: its own database volume, cache and port. So several
+trees, for example one per branch or per Claude Code session, run at the same
+time without sharing state.
+
+```bash
+cd /path/to/chamilo-lms-worktree
+/path/to/docker-chamilo/dev/chamilo-dev up   # first run: image, composer, yarn (~10 min)
+# → http://localhost:<port>/  (printed; derived from the tree's name, or set HTTP_PORT)
+```
+
+The code comes from the tree, so edits show at once. `vendor/` and
+`public/build/` are in the tree too (both are gitignored). Other commands:
+
+```bash
+chamilo-dev yarn watch              # rebuild the front-end on change
+chamilo-dev console cache:clear     # bin/console in the running stack
+chamilo-dev composer require ...    # composer in the container's PHP
+chamilo-dev down                    # stop; `destroy` also drops the database
+```
+
+It runs with `APP_ENV=dev` and debug on, so it listens on `127.0.0.1` only, and
+uses a random `APP_SECRET` kept in `~/.local/state/chamilo-dev/` (or the one in
+your `.env`). Without a `.env` the database passwords are the template's defaults. The installer's `.env`, uploads and logs stay in
+the tree (gitignored), not on the state volume, and the container runs as your
+uid, so you can edit every file it writes. The first start shows the web
+installer, as in the standard setup.
+
+What it does not isolate: the tree itself. Two sessions editing the same tree
+still conflict; give each its own `git worktree`.
+
 ## Production checklist
 
 - Set a strong `APP_SECRET` (32+ chars).

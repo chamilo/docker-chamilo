@@ -1,6 +1,6 @@
 # Chamilo LMS — compose.
 #
-#   chamilo : the app (PHP-FPM + nginx, this repo's image) — HTTP on :80
+#   chamilo : the app (PHP-FPM + nginx, this repo's image) — HTTP on :80 (HTTP_PORT)
 #   db      : MariaDB (LMS database)
 #
 # For another database, add docker-compose.mysql.yml,
@@ -17,7 +17,8 @@ services:
         # PHP version, optionally set in .env (8.3 or 8.4; see README.md).
         PHP_VER: ${PHP_VER:-8.3}
     ports:
-      - "80:80"
+      # HTTP_PORT lets several stacks run side by side (see dev/chamilo-dev).
+      - "${HTTP_PORT:-80}:80"
     environment:
       # Database backend: pdo_mysql (MySQL/MariaDB, default), pdo_pgsql or
       # pdo_sqlite; see README.md. Set in .env. PostgreSQL also needs

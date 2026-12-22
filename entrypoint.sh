@@ -13,6 +13,20 @@ set -eu
 APP=/app/chamilo-lms
 STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
 
+# --- Development: run as the host user, keep the state in the source tree ----
+#
+# Used by docker-compose.dev.yml, which mounts a Chamilo working tree over $APP.
+#   CHAMILO_UID / CHAMILO_GID   renumber www-data to the host user, so files the
+#                               LMS writes into the mounted tree stay editable
+#                               from the host, and any command runs as that user.
+#   CHAMILO_LINK_STATE=0        skip the links below: .env, uploads, logs, ...
+#                               stay in the mounted tree (per working tree).
+if [ -n "${CHAMILO_UID:-}" ]; then
+    groupmod -o -g "${CHAMILO_GID:-$CHAMILO_UID}" www-data
+    usermod -o -u "$CHAMILO_UID" www-data
+    chown -R www-data:www-data /var/lib/nginx /var/log/nginx 2>/dev/null || true
+fi
+
 # --- Persistent state -------------------------------------------------------
 #
 # Only what the LMS writes at runtime lives on the volume; the rest of the
@@ -59,19 +73,21 @@ link_file() {
     ln -s "$dst" "$src"
 }
 
-mkdir -p "$STATE/config"
-chown www-data:www-data "$STATE" "$STATE/config"
+if [ "${CHAMILO_LINK_STATE:-1}" != 0 ]; then
+    mkdir -p "$STATE/config"
+    chown www-data:www-data "$STATE" "$STATE/config"
 
-link_file .env                             .env
-link_file config/authentication.yaml       config/authentication.yaml
-link_file config/settings_overrides.yaml   config/settings_overrides.yaml
-link_file config/plugin.yaml               config/plugin.yaml
-link_dir  config/jwt                       config/jwt
-link_dir  config/storage_keys              config/storage_keys
-link_dir  var/upload                       upload
-link_dir  var/themes                       themes
-link_dir  var/log                          log
-link_dir  var/data                         data
+    link_file .env                             .env
+    link_file config/authentication.yaml       config/authentication.yaml
+    link_file config/settings_overrides.yaml   config/settings_overrides.yaml
+    link_file config/plugin.yaml               config/plugin.yaml
+    link_dir  config/jwt                       config/jwt
+    link_dir  config/storage_keys              config/storage_keys
+    link_dir  var/upload                       upload
+    link_dir  var/themes                       themes
+    link_dir  var/log                          log
+    link_dir  var/data                         data
+fi
 
 # --- Database backend ---------------------------------------------------------
 #
@@ -131,6 +147,10 @@ esac
 # --- Run ---------------------------------------------------------------------
 
 if [ "${1:-web}" != "web" ]; then
+    # With CHAMILO_UID set (development), run as www-data rather than root.
+    if [ -n "${CHAMILO_UID:-}" ]; then
+        exec setpriv --reuid=www-data --regid=www-data --init-groups "$@"
+    fi
     exec "$@"
 fi
 

@@ -66,8 +66,11 @@ jobs:
         if: matrix.php == '8.3'
         env:
           DATABASE_HOST: db.example.test
+          # Required by docker-compose.dev.yml; dev/chamilo-dev derives them per tree.
+          CHAMILO_SRC: .
+          HTTP_PORT: "18000"
         run: |
-          for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml"; do
+          for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml" "-f docker-compose.dev.yml"; do
             echo "docker-compose.yml $extra"
             docker compose --env-file .env.example -f docker-compose.yml $extra config --quiet
           done
