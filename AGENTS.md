@@ -235,6 +235,9 @@ need it).
 
 ## Repo hygiene
 
+- Update the docs in the same PR as the change: `README.md` (overview),
+  `SETUP.md` (setup and use), `.env.example` (settings), and this file (how the
+  repo works, gotchas). Check the comments in the changed files too.
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
 - The `-dev` packages that compile the PHP extensions, and the compilers of the
