@@ -110,11 +110,12 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    `tests/install.sh` catches this. The Node stage needs corepack (Node ≤ 24)
    and git (the LMS's `yarn.lock` may contain git dependencies), hence the full
    `node` image, not `-slim`.
-2. **`memory_limit` — split by context.** For the **build**,
-   `zz-memory.ini` sets `-1`: Composer's `assets:install` script boots the
-   Symfony kernel in a child `php`, which OOMs in `PhpConfigReferenceDumpPass`
-   at the 128M default, even with `APP_ENV=prod`. `bin/console` commands need it
-   too. At **runtime**, the FPM pool sets
+2. **`memory_limit` — split by context.** On the **command line** (the
+   build and `bin/console`), `zz-memory.ini` sets `4G`. The 128M default is too
+   little, even with `APP_ENV=prod`: Composer's `assets:install` script boots the
+   Symfony kernel in a child `php` and peaks at about 180 MB, `cache:clear` at
+   about 600 MB (it fails at 512M). 4G is what the LMS's updater sets for the
+   migrations. For **web requests**, the FPM pool sets
    `php_value[memory_limit] = 256M` (it outranks the ini). It must be
    `php_value`, **not** `php_admin_value`: the installer raises its own limit
    with `ini_set('memory_limit', -1)` and the updater asks for 4G;

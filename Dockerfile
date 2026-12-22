@@ -138,11 +138,12 @@ STOPSIGNAL SIGQUIT
 RUN rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/www/html
 
-# Build-time PHP memory limit: the global ini is -1 so `assets:install` (a
-# child `php` boot of the Symfony kernel, which reads the ini) can't OOM on
-# the 128M default. `bin/console` commands in the container need it too. The
-# limit for web requests is set on the FPM pool further down.
-RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini
+# PHP memory limit for the command line: the build and `bin/console`. PHP's
+# default of 128M is too little: `assets:install` (run by Composer in the build)
+# peaks at about 180 MB and `cache:clear` at about 600 MB. 4G is what the LMS's
+# own updater sets for the database migrations. The limit for web requests is
+# set on the FPM pool further down.
+RUN echo "memory_limit=4G" > /usr/local/etc/php/conf.d/zz-memory.ini
 
 # Composer, from the official image (no installer piped into php).
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
@@ -202,7 +203,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 #     (every 2s): the installer and admin actions rewrite PHP files under
 #     var/cache, and a stale opcache would serve the old ones.
 # Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
-# outranks the ini's build-time -1), so an ordinary web request can't
+# outranks the ini's 4G), so an ordinary web request can't
 # allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
 # LMS raises the limit itself where it needs more (the installer sets -1, the
 # updater 4G), and php_admin_value would block that — a fresh install then
