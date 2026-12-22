@@ -215,8 +215,9 @@ unchanged.
 - **DB connection errors** — confirm the `chamilo` service can reach `db`
   (same compose network) and that `DATABASE_*` matches the `db` service.
 - **`memory_limit` OOM during build** — the Dockerfile sets
-  `memory_limit=-1`; if you override it, `assets:install` will OOM on the
-  128 M default.
+  `memory_limit=4G` for the command line; if you override it,
+  `assets:install` will OOM on the 128 M default, and `cache:clear` below about
+  600 MB.
 - **Slow first build** (~6 min; ~9 with podman unless you pass `--jobs 2`)
   — the source is downloaded at build time (~88 MB tarball), the front-end
   is built with yarn + webpack, and Composer deps are fetched. Later builds

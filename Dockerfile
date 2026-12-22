@@ -4,11 +4,13 @@
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
 #
-# Two stages:
+# Three stages:
 #   assets : Node — fetch the source at the pinned ref and build the front-end
 #            (webpack Encore -> public/build/). Without it every page of an
 #            installed LMS fails ("entrypoints.json does not exist").
-#   final  : PHP-FPM + nginx — the built source + Composer dependencies.
+#   php    : the official PHP image + extensions + nginx, compilers removed.
+#   final  : a copy of the php stage's files + the built source + Composer
+#            dependencies.
 ARG PHP_VER=8.3
 # Node major for the asset build. Must ship corepack (Node <= 24), which runs
 # the yarn version the LMS pins (packageManager in its package.json).
@@ -47,8 +49,8 @@ RUN curl -fsSL "https://github.com/${CHAMILO_LMS_REPO}/archive/${CHAMILO_LMS_REF
     && test -f public/build/entrypoints.json \
     && rm -rf node_modules .yarn/cache /root/.cache /root/.yarn
 
-# --- final --------------------------------------------------------------------
-FROM php:${PHP_VER}-fpm
+# --- php ----------------------------------------------------------------------
+FROM php:${PHP_VER}-fpm AS php
 
 # System packages + PHP extensions the LMS needs.
 #   curl/ca-certificates : Composer zip dists (TLS); the healthcheck
@@ -57,8 +59,10 @@ FROM php:${PHP_VER}-fpm
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
 # the PHP zip extension instead of cloning.
 # The -dev packages are only needed to compile the extensions: the end of this
-# RUN keeps the libraries the extensions link to and removes the rest (~75 MB).
-# It must stay one RUN, or the removed files remain in the earlier layer.
+# RUN keeps the libraries the extensions link to and removes the rest, with the
+# compilers of the official image ($PHPIZE_DEPS). Those are in a layer of that
+# image, so removing them only saves space because the final stage copies the
+# resulting files into an empty image.
 RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
@@ -105,10 +109,23 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       | awk '/=> \// { sub("^/(usr/)?", "", $3); print "*" $3 }' | sort -u \
       | xargs -r dpkg-query --search | cut -d: -f1 | sort -u \
       | xargs -r apt-mark manual \
-    && apt-get purge -y --auto-remove \
+    # libc6-dev by name: PHPIZE_DEPS has libc-dev, a virtual package apt skips here.
+    && apt-get purge -y --auto-remove $PHPIZE_DEPS libc6-dev \
     # A missing library would only show up as a PHP startup warning.
-    && ! ldd "$extdir"/*.so | grep 'not found' \
+    && ! ldd "$extdir"/*.so /usr/local/bin/php /usr/local/sbin/php-fpm | grep 'not found' \
     && rm -rf /var/lib/apt/lists/*
+
+# --- final --------------------------------------------------------------------
+# An empty image, so that the layers of the official PHP image (353 MB of
+# compilers) are not part of this one. FROM scratch inherits no settings: these
+# are the official image's, less the ones only used to compile PHP itself.
+# PHPIZE_DEPS lists the packages to install before adding a PHP extension.
+FROM scratch
+COPY --from=php / /
+ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+    PHP_INI_DIR=/usr/local/etc/php \
+    PHPIZE_DEPS="autoconf dpkg-dev file g++ gcc libc-dev make pkgconf re2c"
+STOPSIGNAL SIGQUIT
 
 # Layer order matters for build caching: everything above the big source +
 # Composer RUN below must change only when the LMS ref, the PHP version or
@@ -121,11 +138,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN rm -f /etc/nginx/sites-enabled/default \
     && rm -rf /var/www/html
 
-# Build-time PHP memory limit: the global ini is -1 so `assets:install` (a
-# child `php` boot of the Symfony kernel, which reads the ini) can't OOM on
-# the 128M default. Required for the build; the runtime limit for web
-# requests is set on the FPM pool further down.
-RUN echo "memory_limit=-1" > /usr/local/etc/php/conf.d/zz-memory.ini
+# PHP memory limit for the command line: the build and `bin/console`. PHP's
+# default of 128M is too little: `assets:install` (run by Composer in the build)
+# peaks at about 180 MB and `cache:clear` at about 600 MB. 4G is what the LMS's
+# own updater sets for the database migrations. The limit for web requests is
+# set on the FPM pool further down.
+RUN echo "memory_limit=4G" > /usr/local/etc/php/conf.d/zz-memory.ini
 
 # Composer, from the official image (no installer piped into php).
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
@@ -136,15 +154,9 @@ COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/compos
 # Copy: through a read-only bind mount of the assets stage, rather than a
 # COPY, so the files are written in this same layer (see "DO NOT split" below).
 #
-# Composer: two steps, one run —
-#   1. full install (dev + prod) — runs `assets:install` (a dev-env kernel
-#      boot, which needs the dev-only DebugBundle/WebProfilerBundle), copying
-#      bundle assets into public/.
-#   2. sync to prod-only (`--no-dev`), dropping dev packages (psalm, phpstan,
-#      phpunit, debug/web-profiler bundles, maker-bundle, ...). `--no-scripts`
-#      because re-running `assets:install` here would boot the kernel without
-#      the dev bundles it needs (or, in prod, need a resolvable DB — there is
-#      no DB at image-build time, so the asset step must run in step 1).
+# Composer: production packages only. APP_ENV=prod, for this command only: its
+# `assets:install` script boots the Symfony kernel, which in the default dev
+# environment needs bundles that --no-dev leaves out. No database is needed.
 #
 # Chown: the FPM `www` pool already runs as `www-data` (www.conf), but the app
 # tree is root-owned, so the pool workers couldn't write to the runtime dirs
@@ -168,8 +180,7 @@ RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
     mkdir -p /app \
     && cp -a /mnt/lms /app/chamilo-lms \
     && cd /app/chamilo-lms \
-    && composer install --no-interaction --optimize-autoloader \
-    && composer install --no-interaction --no-dev --no-scripts --optimize-autoloader \
+    && APP_ENV=prod APP_DEBUG=0 composer install --no-interaction --no-dev --optimize-autoloader \
     && rm -rf /root/.composer /root/.cache/composer \
     && chown -R www-data:www-data /app/chamilo-lms \
     && install -d -o www-data -g www-data /var/lib/chamilo
@@ -192,7 +203,7 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 #     (every 2s): the installer and admin actions rewrite PHP files under
 #     var/cache, and a stale opcache would serve the old ones.
 # Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
-# outranks the ini's build-time -1), so an ordinary web request can't
+# outranks the ini's 4G), so an ordinary web request can't
 # allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
 # LMS raises the limit itself where it needs more (the installer sets -1, the
 # updater 4G), and php_admin_value would block that — a fresh install then

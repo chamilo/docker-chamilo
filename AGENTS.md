@@ -16,7 +16,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | Two stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). Final (PHP-FPM): copies that tree in, installs Composer deps, nginx, PHP settings. |
+| `Dockerfile` | Three stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers. Final (`FROM scratch`): copies the files of `php`, then the LMS tree, installs Composer deps, PHP settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
@@ -110,10 +110,12 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    `tests/install.sh` catches this. The Node stage needs corepack (Node ≤ 24)
    and git (the LMS's `yarn.lock` may contain git dependencies), hence the full
    `node` image, not `-slim`.
-2. **`memory_limit` — split by context.** For the **build**,
-   `zz-memory.ini` sets `-1`: Composer's `assets:install` script boots the
-   Symfony kernel in a child `php`, which OOMs in `PhpConfigReferenceDumpPass`
-   at the 128M default. At **runtime**, the FPM pool sets
+2. **`memory_limit` — split by context.** On the **command line** (the
+   build and `bin/console`), `zz-memory.ini` sets `4G`. The 128M default is too
+   little, even with `APP_ENV=prod`: Composer's `assets:install` script boots the
+   Symfony kernel in a child `php` and peaks at about 180 MB, `cache:clear` at
+   about 600 MB (it fails at 512M). 4G is what the LMS's updater sets for the
+   migrations. For **web requests**, the FPM pool sets
    `php_value[memory_limit] = 256M` (it outranks the ini). It must be
    `php_value`, **not** `php_admin_value`: the installer raises its own limit
    with `ini_set('memory_limit', -1)` and the updater asks for 4G;
@@ -232,8 +234,11 @@ need it).
 
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
-- The `-dev` packages that compile the PHP extensions are purged at the end of
-  the same `RUN` (in a later one they would still take space). To add an
+- The `-dev` packages that compile the PHP extensions, and the compilers of the
+  official PHP image, are purged at the end of the `php` stage. The final stage
+  copies the result into an empty image: the compilers are in a layer of the
+  official image, so it must not be built `FROM` that image or the `php` stage.
+  `FROM scratch` inherits no `ENV` or `STOPSIGNAL`: the Dockerfile sets them. To add an
   extension, add its `-dev` package to the second `apt-get install` of that
   `RUN`: the libraries it links to are found with `ldd` and kept. A library
   that is only loaded at runtime (`dlopen`) isn't found that way: add its
