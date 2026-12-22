@@ -19,6 +19,8 @@ STATE=${CHAMILO_STATE_DIR:-/var/lib/chamilo}
 #   CHAMILO_UID / CHAMILO_GID   renumber www-data to the host user, so files the
 #                               LMS writes into the mounted tree stay editable
 #                               from the host, and any command runs as that user.
+#                               0 is for rootless engines, where the container's
+#                               root is the host user.
 #   CHAMILO_LINK_STATE=0        skip the links below: .env, uploads, logs, ...
 #                               stay in the mounted tree (per working tree).
 if [ -n "${CHAMILO_UID:-}" ]; then
@@ -154,7 +156,10 @@ if [ "${1:-web}" != "web" ]; then
     exec "$@"
 fi
 
-php-fpm -F &
+# FPM refuses to run its workers as root without -R (CHAMILO_UID=0, see above).
+fpm_root=
+[ "${CHAMILO_UID:-}" != 0 ] || fpm_root=-R
+php-fpm -F $fpm_root &
 fpm=$!
 nginx_pid=
 

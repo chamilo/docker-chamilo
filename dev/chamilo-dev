@@ -8,10 +8,11 @@
 #   chamilo-dev destroy            stop it and delete its database volume
 #   chamilo-dev url                print the address
 #   chamilo-dev composer|yarn|console|php ...   run a tool in the stack
-#   chamilo-dev logs|ps|compose ...             plain docker compose, same project
+#   chamilo-dev logs|ps|compose ...             plain compose command, same project
 #
 # The tree is $CHAMILO_SRC, or the current directory. The port is $HTTP_PORT, or
 # one derived from the tree's path (18000-18999), so it stays the same.
+# $COMPOSE picks the compose tool: "docker compose" (default) or podman-compose.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -24,9 +25,20 @@ name=$(basename "$CHAMILO_SRC" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')
 # project name would mean sharing (and destroying) one database.
 sum=$(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1)
 COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name-$sum}
-HTTP_PORT=${HTTP_PORT:-$((18000 + sum % 1000))}
-CHAMILO_UID=$(id -u)
-CHAMILO_GID=$(id -g)
+port=${HTTP_PORT:-$((18000 + sum % 1000))}
+# Loopback only: the stack runs with debug on and well-known passwords.
+HTTP_PORT=127.0.0.1:$port
+
+# The user the stack runs as: you, so the files it writes in the tree are yours.
+# In a rootless engine that is the container's root, which has only your rights
+# on the host. In any other engine it is the real root: never use 0 there.
+COMPOSE=${COMPOSE:-docker compose}
+engine=${COMPOSE%%[ -]*}   # docker or podman
+if "$engine" info 2>/dev/null | grep -qE '^ *rootless(: true)?$'; then
+    CHAMILO_UID=0 CHAMILO_GID=0
+else
+    CHAMILO_UID=$(id -u) CHAMILO_GID=$(id -g)
+fi
 export CHAMILO_SRC COMPOSE_PROJECT_NAME HTTP_PORT CHAMILO_UID CHAMILO_GID
 
 # The repo's .env if there is one, else the template: its passwords and APP_SECRET
@@ -35,9 +47,13 @@ envfile=$HERE/.env
 [ -f "$envfile" ] || envfile=$HERE/.env.example
 
 dc() {
-    docker compose --project-directory "$HERE" --env-file "$envfile" \
+    # Unquoted: "docker compose" is two words.
+    $COMPOSE --env-file "$envfile" \
         -f "$HERE/docker-compose.yml" -f "$HERE/docker-compose.dev.yml" "$@"
 }
+
+# podman-compose only knows the node service with its profile on.
+yarn() { dc --profile tools run --rm node yarn "$@"; }
 
 cmd=${1:-}
 [ $# -eq 0 ] || shift
@@ -46,18 +62,18 @@ case "$cmd" in
         dc build chamilo
         [ -d "$CHAMILO_SRC/vendor" ] || dc run --rm --no-deps chamilo composer install
         if [ ! -f "$CHAMILO_SRC/public/build/entrypoints.json" ]; then
-            dc run --rm node yarn install
-            dc run --rm node yarn dev
+            yarn install
+            yarn dev
         fi
         dc up -d
-        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$HTTP_PORT/"
+        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$port/"
         ;;
     down) dc down ;;
     destroy) dc down --volumes ;;
-    url) echo "http://localhost:$HTTP_PORT/" ;;
+    url) echo "http://localhost:$port/" ;;
     composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
     console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo php bin/console "$@" ;;
-    yarn) dc run --rm node yarn "$@" ;;
+    yarn) yarn "$@" ;;
     logs | ps) dc "$cmd" "$@" ;;
     compose) dc "$@" ;;
     *)

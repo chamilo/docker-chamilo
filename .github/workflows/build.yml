@@ -66,14 +66,25 @@ jobs:
         if: matrix.php == '8.3'
         env:
           DATABASE_HOST: db.example.test
-          # Required by docker-compose.dev.yml; dev/chamilo-dev derives them per tree.
+          # Required by docker-compose.dev.yml; dev/chamilo-dev sets it.
           CHAMILO_SRC: .
-          HTTP_PORT: "18000"
         run: |
           for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml" "-f docker-compose.dev.yml"; do
             echo "docker-compose.yml $extra"
             docker compose --env-file .env.example -f docker-compose.yml $extra config --quiet
           done
+
+      # Same for the development stack, through its script and with both compose
+      # tools. It runs with debug on: check that it listens on loopback only.
+      - name: Check the development stack's settings
+        if: matrix.php == '8.3'
+        run: |
+          mkdir -p "$RUNNER_TEMP/tree/bin"
+          touch "$RUNNER_TEMP/tree/composer.json" "$RUNNER_TEMP/tree/bin/console"
+          pipx install podman-compose==1.6.0
+          export CHAMILO_SRC="$RUNNER_TEMP/tree"
+          COMPOSE="docker compose" dev/chamilo-dev compose config | grep 'host_ip: 127.0.0.1'
+          COMPOSE=podman-compose dev/chamilo-dev compose config | grep -E '127\.0\.0\.1:[0-9]+:80$'
 
       # Buildx builder for docker/build-push-action. Pinned to the latest
       # published minor (a bare major would float across minors on its own).

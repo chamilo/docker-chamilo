@@ -154,9 +154,10 @@ the tree (gitignored), not on the state volume, and the container runs as your
 uid, so you can edit every file it writes. The first start shows the web
 installer, as in the standard setup.
 
-It needs Docker running as root (the usual setup). With rootless Docker or
-podman, your uid in the container is not your uid on the host, so the container
-cannot write to the tree.
+It uses `docker compose`. For podman-compose, set `COMPOSE=podman-compose`
+(`export` it, to keep it for every command). Rootless Docker and podman work
+too: there, the stack runs as the container's root, which is your own user on
+the host.
 
 What it does not isolate: the tree itself. Two sessions editing the same tree
 still conflict; give each its own `git worktree`.

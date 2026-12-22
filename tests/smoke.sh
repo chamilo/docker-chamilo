@@ -128,6 +128,12 @@ check "CHAMILO_UID/GID: PHP runs as that user" "12345:12346" "$(curl -s "http://
 check "CHAMILO_LINK_STATE=0: state stays in the tree" "no links" \
     "$(in_app sh -c 'for p in .env config/jwt var/upload var/log; do [ ! -L "$p" ] || { echo "$p is a link"; exit; }; done; echo "no links"')"
 docker rm -f "$NAME" >/dev/null
+# As in a rootless engine, where the container's root is the host user.
+docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" -e CHAMILO_UID=0 -e CHAMILO_GID=0 "$IMAGE" >/dev/null
+wait_healthy || bad "healthcheck never passed with CHAMILO_UID=0"
+in_app sh -c 'echo "<?php echo posix_geteuid(), \":\", posix_getegid();" > public/smoke-uid.php'
+check "CHAMILO_UID=0: PHP runs as root" "0:0" "$(curl -s "http://127.0.0.1:$PORT/smoke-uid.php")"
+docker rm -f "$NAME" >/dev/null
 
 # --- Database backend setting --------------------------------------------------
 out=$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$DATABASE_DRIVER"' 2>/dev/null || true)

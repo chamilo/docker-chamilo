@@ -197,9 +197,11 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
     `CHAMILO_LINK_STATE=0` skips the state links, so `.env`, uploads and logs
     stay in the mounted tree. Both are unset in production: the default path
     is unchanged. The dev stack is `APP_ENV=dev` with debug, so it is published on
-    `127.0.0.1` only. `dev/chamilo-dev` needs `docker compose` (not podman-compose
-    yet) and a rootful engine: in a rootless one, `CHAMILO_UID` maps to another
-    uid on the host, which can't write to the tree. Several agents or sessions
+    `127.0.0.1` only (the script puts the address in `HTTP_PORT`). In a rootless
+    engine the script sets `CHAMILO_UID=0`, as the container's root is the host
+    user there; on a rootful one that would be the real root. It must work with
+    both `docker compose` and `COMPOSE=podman-compose`: CI checks the merged
+    files with both, but does not start the stack. Several agents or sessions
     must each use their own `git worktree`: the stacks are isolated, the tree is
     not.
 
