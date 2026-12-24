@@ -1,0 +1,12 @@
+#!/bin/sh
+# Run a command with the same environment the entrypoint gives the web tier:
+#
+#   docker exec -u www-data <container> chamilo-exec php bin/console cache:clear
+#
+# Plain `docker exec ... php bin/console` skips the entrypoint, so it misses the
+# database settings it computes (see chamilo-env).
+set -eu
+
+[ $# -gt 0 ] || { echo "usage: chamilo-exec <command> [args...]" >&2; exit 2; }
+. /usr/local/bin/chamilo-env
+exec "$@"

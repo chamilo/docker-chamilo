@@ -143,6 +143,20 @@ check "unknown DATABASE_DRIVER is refused" "yes" "$(case $out in *"unsupported D
 out=$(timeout 60 docker run --rm "$IMAGE" php -r 'echo extension_loaded("pdo_mysql") && extension_loaded("pdo_pgsql") && extension_loaded("pdo_sqlite") ? "yes" : "no";' 2>/dev/null || true)
 check "PDO drivers for MySQL, PostgreSQL and SQLite are present" "yes" "$out"
 
+# --- Commands run in a running container (exec skips the entrypoint) ----------
+# Compose used to pass DATABASE_SERVER_VERSION= (empty) when unset; `docker exec`
+# then handed it to Doctrine ("Invalid platform version"). chamilo-exec applies
+# the entrypoint's database settings first.
+x=$NAME-exec
+docker run -d --name "$x" -e DATABASE_SERVER_VERSION= "$IMAGE" sleep 120 >/dev/null
+check "plain exec sees the empty DATABASE_SERVER_VERSION (why chamilo-exec exists)" "[]" \
+    "[$(docker exec "$x" sh -c 'echo ${DATABASE_SERVER_VERSION-UNSET}')]"
+check "chamilo-exec unsets an empty DATABASE_SERVER_VERSION" "UNSET" \
+    "$(docker exec "$x" chamilo-exec sh -c 'echo ${DATABASE_SERVER_VERSION-UNSET}')"
+check "chamilo-exec passes the command's exit status" "3" \
+    "$(docker exec "$x" chamilo-exec sh -c 'exit 3' >/dev/null 2>&1; echo $?)"
+docker rm -f "$x" >/dev/null
+
 # --- Locale and PDF text extraction --------------------------------------------
 # The LMS's utf8_sort() sorts with the first of <lang>.utf8, en.utf8, en_US.utf8,
 # en_GB.utf8 that setlocale() accepts, and leaves the list as is if none exists.

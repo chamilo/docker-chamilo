@@ -140,6 +140,17 @@ case "$DRIVER" in
     pdo_sqlite) n=$(docker exec "$APP" sh -c '[ -s /var/lib/chamilo/data/chamilo.sqlite ] && echo 1' 2>/dev/null | wc -l) ;;
 esac
 check "installed in the $DRIVER backend" 1 "$n"
+# Commands in the running container go through chamilo-exec (exec skips the
+# entrypoint). One that opens the database proves it has the right settings: the
+# DATABASE_URL for PostgreSQL/SQLite, no empty server version.
+want=
+case "$DRIVER" in pdo_pgsql) want=postgresql:// ;; pdo_sqlite) want=sqlite:// ;; esac
+if [ -n "$want" ]; then
+    check "chamilo-exec sees the DATABASE_URL" yes \
+        "$(docker exec "$APP" chamilo-exec sh -c 'case "$DATABASE_URL" in '"$want"'*) echo yes;; esac')"
+fi
+check "console reaches the database through chamilo-exec" 0 \
+    "$(docker exec -u www-data "$APP" chamilo-exec php bin/console dbal:run-sql 'SELECT 1' >/dev/null 2>&1; echo $?)"
 
 # --- Installed site renders ------------------------------------------------------
 verify_site() { # verify_site <label>

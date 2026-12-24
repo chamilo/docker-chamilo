@@ -241,7 +241,7 @@ RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
 # volume there) into the app tree, then runs the command. The default command,
 # `web`, runs PHP-FPM + nginx and stops the container if either one dies; any
 # other command runs as-is (e.g. `php bin/console ...`).
-COPY --chmod=0755 entrypoint.sh healthcheck.sh /usr/local/bin/
+COPY --chmod=0755 entrypoint.sh healthcheck.sh chamilo-env chamilo-exec /usr/local/bin/
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["web"]
 
