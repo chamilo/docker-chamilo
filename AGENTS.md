@@ -215,6 +215,16 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     must each use their own `git worktree`: the stacks are isolated, the tree is
     not.
 
+13. **Locale and `poppler-utils` are in the first `apt-get install`, on purpose.**
+    The base image has only `C`/`POSIX`, and the LMS's `utf8_sort()` leaves a
+    list unsorted unless one of `<lang>.utf8`, `en.utf8`, `en_US.utf8`,
+    `en_GB.utf8` exists. The image generates `en_US.UTF-8` and sets
+    `LANG=en_US.UTF-8`. `LANG` must be in the **final** stage's `ENV`: that stage
+    is `FROM scratch` and inherits nothing. `locales` and `poppler-utils`
+    (`pdftotext`) must be installed before `keep=$(apt-mark showmanual)`, or the
+    cleanup that follows purges them. `tests/smoke.sh` checks the sort order and
+    runs `pdftotext` on a PDF.
+
 ## Releasing a new LMS version
 
 Change **one** thing — the `CHAMILO_LMS_REF` build arg in the `Dockerfile`
