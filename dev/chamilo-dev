@@ -72,7 +72,7 @@ case "$cmd" in
     destroy) dc down --volumes ;;
     url) echo "http://localhost:$port/" ;;
     composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
-    console) # chamilo-exec: `exec` skips the entrypoint, which computes the database settings.
+    # chamilo-exec: `exec` skips the entrypoint, which computes the database settings.
     console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo chamilo-exec php bin/console "$@" ;;
     yarn) yarn "$@" ;;
     logs | ps) dc "$cmd" "$@" ;;
