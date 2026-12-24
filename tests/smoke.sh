@@ -143,5 +143,32 @@ check "unknown DATABASE_DRIVER is refused" "yes" "$(case $out in *"unsupported D
 out=$(timeout 60 docker run --rm "$IMAGE" php -r 'echo extension_loaded("pdo_mysql") && extension_loaded("pdo_pgsql") && extension_loaded("pdo_sqlite") ? "yes" : "no";' 2>/dev/null || true)
 check "PDO drivers for MySQL, PostgreSQL and SQLite are present" "yes" "$out"
 
+# --- Locale and PDF text extraction --------------------------------------------
+# The LMS's utf8_sort() sorts with the first of <lang>.utf8, en.utf8, en_US.utf8,
+# en_GB.utf8 that setlocale() accepts, and leaves the list as is if none exists.
+check "default LANG is en_US.UTF-8" "en_US.UTF-8" \
+    "$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$LANG"' 2>/dev/null || true)"
+check "locale en_US.utf8 exists, so collation sorts (a A b B, not A B a b)" "a,A,b,B" \
+    "$(timeout 60 docker run --rm "$IMAGE" php -r '
+        $a = ["b", "A", "a", "B"];
+        if (!setlocale(LC_COLLATE, "en_US.utf8")) { echo "no en_US.utf8"; exit; }
+        uasort($a, "strcoll"); echo implode(",", $a);' 2>/dev/null || true)"
+check "PHP's default locale follows LANG (intl)" "en_US" \
+    "$(timeout 60 docker run --rm "$IMAGE" php -r 'echo Locale::getDefault();' 2>/dev/null || true)"
+# A one-page PDF written here (its xref table is left for pdftotext to rebuild).
+pdf='%PDF-1.1
+1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
+2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj
+3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 100]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>endobj
+4 0 obj<</Length 44>>stream
+BT /F1 18 Tf 20 50 Td (Poppler works) Tj ET
+endstream
+endobj
+5 0 obj<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>endobj
+trailer<</Root 1 0 R/Size 6>>
+%%EOF'
+check "pdftotext extracts the text of a PDF" "Poppler works" \
+    "$(printf '%s\n' "$pdf" | timeout 60 docker run --rm -i "$IMAGE" sh -c 'cat > /tmp/t.pdf && pdftotext /tmp/t.pdf -' 2>/dev/null | tr -d '\f' | sed '/^$/d' || true)"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "smoke: all checks passed"; else echo "smoke: $fails check(s) failed"; exit 1; fi
