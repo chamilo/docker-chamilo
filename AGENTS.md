@@ -160,7 +160,9 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
    It is plain POSIX `sh` (dash on Debian), like `healthcheck.sh`, `chamilo-env`
    and `chamilo-exec`: no
    `wait -n`, `${!var}`, `local` or `[[ ]]`. After editing any of them, run
-   `checkbashisms --posix --extra` and `shellcheck -s sh` on it.
+   `checkbashisms --posix --extra` and `shellcheck -s sh` on it. CI runs both
+   (`shellcheck` from warnings up) on every script in the repo, found by its
+   first line: start a file that is only sourced with `# shellcheck shell=sh`.
 8. **MariaDB's first start.** The image initialises the database with a
    temporary server that answers `mariadb-admin ping` but refuses network
    connections. Wait with the image's `healthcheck.sh --connect
@@ -243,7 +245,7 @@ picks what CI builds from the files changed:
 |---------|-----------|
 | `Dockerfile` or `build.yml` | every tested PHP version |
 | anything else in the image or `tests/` | the default version |
-| only compose files, `dev/`, `.env.example` or other files outside the image | nothing (the compose files are still checked) |
+| only compose files, `dev/`, `.env.example` or other files outside the image | nothing (the compose files and the scripts are still checked) |
 | only `*.md` | CI doesn't run |
 
 A file that CI doesn't know counts as part of the image. To build every version

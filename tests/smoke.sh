@@ -19,8 +19,8 @@ fails=0
 
 run()  { docker run -d --name "$NAME" -p "127.0.0.1:$PORT:80" \
            -e APP_ENV=prod -e APP_DEBUG=0 -e APP_SECRET=smoke-test-secret-0123456789abcdef \
-           -v "$VOL:/var/lib/chamilo" "$IMAGE" "$@" >/dev/null; }
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; docker volume rm -f "$VOL" >/dev/null 2>&1 || true; }
+           -v "$VOL:/var/lib/chamilo" "$IMAGE" >/dev/null; }
+cleanup() { docker rm -f "$NAME" "$NAME-exec" >/dev/null 2>&1 || true; docker volume rm -f "$VOL" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 ok()   { echo "ok   - $1"; }

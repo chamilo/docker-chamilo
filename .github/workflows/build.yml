@@ -117,6 +117,30 @@ jobs:
           COMPOSE="docker compose" dev/chamilo-dev compose config | grep 'host_ip: 127.0.0.1'
           COMPOSE=podman-compose dev/chamilo-dev compose config | grep -E '127\.0\.0\.1:[0-9]+:80$'
 
+  lint:
+    name: Lint the scripts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      # shellcheck is part of the runner's image; devscripts has checkbashisms.
+      - name: Install checkbashisms
+        run: sudo apt-get update -q && sudo apt-get install -qy --no-install-recommends devscripts
+
+      # Every script in the repo, found by its first line: a #! line or, for a file
+      # that is only sourced, `# shellcheck shell=...`. The sh ones run with dash:
+      # check that they don't use bash features.
+      - name: Lint the scripts
+        run: |
+          find_scripts() { git ls-files -z | xargs -0 awk -v re="$1" 'FNR == 1 && $0 ~ re { print FILENAME }'; }
+          mapfile -t all < <(find_scripts '^#!.*[/ ](ba)?sh( |$)|^# shellcheck shell=')
+          mapfile -t posix < <(find_scripts '^#!.*[/ ]sh( |$)|^# shellcheck shell=sh')
+          echo "shellcheck: ${all[*]}"
+          echo "checkbashisms: ${posix[*]}"
+          shellcheck --severity=warning "${all[@]}"
+          checkbashisms --posix --extra "${posix[@]}"
+
   docker-build:
     name: Build image (PHP ${{ matrix.php }})
     needs: changes
