@@ -75,6 +75,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
       nginx \
       locales \
+      # libgpgme (a dependency of poppler) accepts gnupg or gpg: naming gpg avoids
+      # the whole GnuPG suite (dirmngr, gpg-agent, gpgsm, pinentry).
+      gpg \
       poppler-utils \
     && sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
     && locale-gen \
