@@ -55,6 +55,13 @@ FROM php:${PHP_VER}-fpm AS php
 # System packages + PHP extensions the LMS needs.
 #   curl/ca-certificates : Composer zip dists (TLS); the healthcheck
 #   nginx               : serves the LMS over HTTP (front controller -> FPM)
+#   locales             : the base image has only C/POSIX. The LMS's utf8_sort()
+#                         sorts with the first of <lang>.utf8, en.utf8,
+#                         en_US.utf8, en_GB.utf8 that exists, and leaves the
+#                         list unsorted if none does. en_US.UTF-8 is generated
+#                         below and is the default (LANG, in the final stage).
+#   poppler-utils       : pdftotext, which the LMS runs to extract PDF text
+#                         (indexing, the admin's "external converters" check).
 # git is intentionally omitted — every Composer dependency in composer.lock
 # ships a zip dist (no VCS-only packages), so Composer downloads archives via
 # the PHP zip extension instead of cloning.
@@ -67,6 +74,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       curl \
       ca-certificates \
       nginx \
+      locales \
+      poppler-utils \
+    && sed -i 's/^# *\(en_US.UTF-8 UTF-8\)/\1/' /etc/locale.gen \
+    && locale-gen \
     && keep="$(apt-mark showmanual)" \
     && apt-get install -y --no-install-recommends \
       libicu-dev \
@@ -124,7 +135,8 @@ FROM scratch
 COPY --from=php / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PHP_INI_DIR=/usr/local/etc/php \
-    PHPIZE_DEPS="autoconf dpkg-dev file g++ gcc libc-dev make pkgconf re2c"
+    PHPIZE_DEPS="autoconf dpkg-dev file g++ gcc libc-dev make pkgconf re2c" \
+    LANG=en_US.UTF-8
 STOPSIGNAL SIGQUIT
 
 # Layer order matters for build caching: everything above the big source +
