@@ -19,6 +19,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `Dockerfile` | Three stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers. Final (`FROM scratch`): copies the files of `php`, then the LMS tree, installs Composer deps, PHP settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
+| `chamilo-env`, `chamilo-exec` | Database settings shared by the entrypoint and `chamilo-exec`, the wrapper for commands in a running container (gotcha 11). |
 | `healthcheck.sh` | Healthy = nginx answers and reaches FPM (fails on no answer, 502, 504). |
 | `docker-compose.yml` | `chamilo` + `db` (MariaDB 11). |
 | `docker-compose.postgresql.yml` | Override: PostgreSQL instead of MariaDB (`DATABASE_DRIVER=pdo_pgsql`). Needs Compose 2.24+; CI only checks that it parses. |
@@ -100,6 +101,7 @@ docker compose ps                                  # health of both services
 docker compose exec chamilo /usr/local/bin/healthcheck.sh && echo healthy
 docker compose exec chamilo nginx -t               # vhost is valid
 docker compose run --rm chamilo php bin/console list   # any command instead of the web tier
+docker compose exec chamilo chamilo-exec php bin/console list   # in the running container: NOT plain `exec php ...`
 ```
 
 ## Gotchas (do not re-learn these the hard way)
@@ -155,8 +157,9 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
    ownership); FPM workers run as `www-data`, which owns the app tree and the
    volume. Files created by hand as root under the volume will not be writable
    by the LMS.
-   It is plain POSIX `sh` (dash on Debian), like `healthcheck.sh`: no
-   `wait -n`, `${!var}`, `local` or `[[ ]]`. After editing either, run
+   It is plain POSIX `sh` (dash on Debian), like `healthcheck.sh`, `chamilo-env`
+   and `chamilo-exec`: no
+   `wait -n`, `${!var}`, `local` or `[[ ]]`. After editing any of them, run
    `checkbashisms --posix --extra` and `shellcheck -s sh` on it.
 8. **MariaDB's first start.** The image initialises the database with a
    temporary server that answers `mariadb-admin ping` but refuses network
@@ -190,6 +193,11 @@ docker compose run --rm chamilo php bin/console list   # any command instead of 
     the volume for the SQLite file. The installer's form cannot be preselected
     from outside; users pick the backend there. MSSQL/Oracle: the LMS has no
     code for them, so they are not accepted.
+    `exec` skips the entrypoint, so what it computes (the `DATABASE_URL`, the
+    unset of empty variables) lives in `chamilo-env`, which both the entrypoint
+    and `chamilo-exec` source. Run commands in a running container through
+    `chamilo-exec` (`dev/chamilo-dev console` does); compose passes
+    `DATABASE_SERVER_VERSION` key-only so an unset one never arrives empty.
     Test: `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image built from an LMS
     master SHA>`; the default pin (v3.0.2) can only run `pdo_mysql`.
 

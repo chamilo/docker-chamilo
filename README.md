@@ -158,11 +158,13 @@ normal clone of the LMS and use the container to reproduce the problem.
    (`composer install` and webpack, from that commit's lock files).
    After each change, restart the container, so that it sees files replaced on
    the host, and clear the cache as `www-data` (as root, the site would fail
-   with error 500):
+   with error 500). Run commands in a running container through `chamilo-exec`:
+   a plain `docker exec` skips the entrypoint, which sets the database
+   configuration the app needs (PostgreSQL/SQLite URL, no empty server version).
 
    ```bash
    docker restart <container>
-   docker exec -u www-data <container> php bin/console cache:clear
+   docker exec -u www-data <container> chamilo-exec php bin/console cache:clear
    ```
 4. Send the patch from your clone (`git diff`, `git format-patch`, or a pull request).
 

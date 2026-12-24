@@ -92,59 +92,8 @@ if [ "${CHAMILO_LINK_STATE:-1}" != 0 ]; then
 fi
 
 # --- Database backend ---------------------------------------------------------
-#
-# DATABASE_DRIVER picks the backend (Doctrine driver names):
-#   pdo_mysql    MySQL and MariaDB (default). Doctrine's own default in the LMS's
-#                config/packages/doctrine.yaml, configured by DATABASE_HOST,
-#                _PORT, _NAME, _USER and _PASSWORD.
-#   pdo_pgsql    PostgreSQL (beta in the LMS).
-#   pdo_sqlite   SQLite, a file on the state volume (beta in the LMS).
-# The LMS's doctrine.yaml hardcodes pdo_mysql and lets a DATABASE_URL override
-# it, so for the other two this builds that DATABASE_URL, in the same format
-# as the web installer's. A DATABASE_URL given by the operator is left alone.
-#
-# DATABASE_SERVER_VERSION is read by doctrine.yaml itself ("8.0.32" if unset,
-# the installer pins the real one). Optional here; for PostgreSQL give the
-# major version (16), for MariaDB e.g. 11.4.2-MariaDB.
-#
-# An empty variable (compose passes `VAR=` for an unset ${VAR:-}) would count as
-# set and defeat those defaults, so unset the empty ones.
-[ -n "${DATABASE_SERVER_VERSION:-}" ] || unset DATABASE_SERVER_VERSION
-[ -n "${DATABASE_URL:-}" ] || unset DATABASE_URL
-
-DATABASE_DRIVER=${DATABASE_DRIVER:-pdo_mysql}
-export DATABASE_DRIVER
-case "$DATABASE_DRIVER" in
-    pdo_mysql) ;;
-    pdo_pgsql | pdo_sqlite)
-        # The LMS must know DATABASE_URL, or the variable would be ignored and
-        # the installer would quietly set up MySQL.
-        if ! grep -q DATABASE_URL "$APP/config/packages/doctrine.yaml" 2>/dev/null; then
-            echo "entrypoint: DATABASE_DRIVER=$DATABASE_DRIVER needs a Chamilo version with SQLite/PostgreSQL support; this image's LMS only supports MySQL/MariaDB (rebuild with another CHAMILO_LMS_REF)" >&2
-            exit 1
-        fi
-        if [ -z "${DATABASE_URL:-}" ]; then
-            if [ "$DATABASE_DRIVER" = pdo_sqlite ]; then
-                DATABASE_URL="sqlite:///$APP/var/data/chamilo.sqlite"
-            else
-                DATABASE_URL=$(php -r '
-                    $e = static fn (string $k): string => (string) getenv($k);
-                    $q = ["charset" => "utf8"];
-                    if ($e("DATABASE_SERVER_VERSION") !== "") { $q = ["serverVersion" => $e("DATABASE_SERVER_VERSION")] + $q; }
-                    $cred = rawurlencode($e("DATABASE_USER"));
-                    if ($e("DATABASE_PASSWORD") !== "") { $cred .= ":" . rawurlencode($e("DATABASE_PASSWORD")); }
-                    echo "postgresql://", $cred, "@", $e("DATABASE_HOST"), ":", $e("DATABASE_PORT") ?: "5432",
-                        "/", rawurlencode($e("DATABASE_NAME")), "?", http_build_query($q, "", "&", PHP_QUERY_RFC3986);
-                ')
-            fi
-            export DATABASE_URL
-        fi
-        ;;
-    *)
-        echo "entrypoint: unsupported DATABASE_DRIVER '$DATABASE_DRIVER' (use pdo_mysql, pdo_pgsql or pdo_sqlite)" >&2
-        exit 1
-        ;;
-esac
+# DATABASE_DRIVER, DATABASE_SERVER_VERSION and DATABASE_URL: see chamilo-env.
+. /usr/local/bin/chamilo-env
 
 # --- Run ---------------------------------------------------------------------
 
