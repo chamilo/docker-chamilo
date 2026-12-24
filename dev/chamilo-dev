@@ -55,6 +55,13 @@ dc() {
 # podman-compose only knows the node service with its profile on.
 yarn() { dc --profile tools run --rm node yarn "$@"; }
 
+# Over SSH, localhost is not the machine your browser runs on. On stderr, so that
+# the output of `url` stays just the address.
+ssh_hint() {
+    [ -z "${SSH_CONNECTION:-}" ] \
+        || echo "Over SSH? Run this on your own machine first: ssh -L $port:127.0.0.1:$port <this host>" >&2
+}
+
 cmd=${1:-}
 [ $# -eq 0 ] || shift
 case "$cmd" in
@@ -67,10 +74,11 @@ case "$cmd" in
         fi
         dc up -d
         echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$port/"
+        ssh_hint
         ;;
     down) dc down ;;
     destroy) dc down --volumes ;;
-    url) echo "http://localhost:$port/" ;;
+    url) echo "http://localhost:$port/"; ssh_hint ;;
     composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
     # chamilo-exec: `exec` skips the entrypoint, which computes the database settings.
     console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo chamilo-exec php bin/console "$@" ;;

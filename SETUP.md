@@ -176,6 +176,51 @@ still yours.
 The stacks are isolated, the tree itself is not: two sessions editing the same
 tree still conflict. Give each its own `git worktree`.
 
+### On a remote host
+
+A more powerful machine can run the stacks for you, which helps when you need
+several at once, or long sessions that outlive your laptop's battery. A single
+build may not be faster: much of it runs on one core.
+
+Put **everything** there: the working trees, this repo and the container engine.
+Only your browser and editor stay local. Pointing a local `docker` or `podman` at
+the remote engine (`DOCKER_HOST`, `podman system connection`) doesn't work: the
+engine looks for the working tree on its own disk, and the scripts in `tests/`
+call `127.0.0.1`.
+
+Once, on the remote host:
+
+- Use an ordinary account, without `sudo` or membership of the `docker` group
+  (which amounts to root), and a rootless engine.
+- Run `loginctl enable-linger <user>` as root, or the containers of a rootless
+  engine may stop when you log out.
+- Allow for several GB of images, plus `vendor/` and `node_modules/` in every tree.
+
+Then, for each tree:
+
+```bash
+ssh <host>
+tmux                                         # keeps your session if the connection drops
+cd /path/to/chamilo-lms-worktree
+/path/to/docker-chamilo/dev/chamilo-dev up   # prints the port and the tunnel command
+```
+
+and on your own machine, with the port it printed:
+
+```bash
+ssh -L <port>:127.0.0.1:<port> <host>
+# → http://localhost:<port>/
+```
+
+The port is derived from the tree's path, so the tunnel command stays the same.
+
+- **Always use the tunnel**, never publish the port on the network: debug is on
+  and the passwords are well known. Other users of the remote host can reach the
+  port too, so don't do this on a machine you share with people you don't trust.
+- **Git:** pushing and signing need your keys. SSH agent forwarding (`ssh -A`)
+  avoids copying them, but it ends with the connection, and the host's root can
+  use your keys while it lasts.
+
 ## Production checklist
 
 - Set a strong `APP_SECRET` (32+ chars).

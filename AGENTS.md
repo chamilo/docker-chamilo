@@ -215,7 +215,9 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     both `docker compose` and `COMPOSE=podman-compose`: CI checks the merged
     files with both, but does not start the stack. Several agents or sessions
     must each use their own `git worktree`: the stacks are isolated, the tree is
-    not.
+    not. On a remote host, run the script there, next to the tree: a local client
+    with a remote engine can't mount it. Over SSH the script prints the tunnel
+    command, on stderr because `url` must output only the address.
 
 13. **Locale and `poppler-utils` are in the first `apt-get install`, on purpose.**
     The base image has only `C`/`POSIX`, and the LMS's `utf8_sort()` leaves a
