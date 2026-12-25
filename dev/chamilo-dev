@@ -25,8 +25,8 @@ name=$(basename "$CHAMILO_SRC" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')
 # project name would mean sharing (and destroying) one database.
 sum=$(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1)
 COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name-$sum}
-port=${HTTP_PORT:-$((18000 + sum % 1000))}
-HTTP_PORT=$port   # docker-compose.dev.yml publishes it on 127.0.0.1 only
+# docker-compose.dev.yml publishes it on 127.0.0.1 only.
+HTTP_PORT=${HTTP_PORT:-$((18000 + sum % 1000))}
 
 # The user the stack runs as: you, so the files it writes in the tree are yours.
 # In a rootless engine that is the container's root, which has only your rights
@@ -57,7 +57,7 @@ yarn() { dc run --rm node yarn "$@"; }
 # the output of `url` stays just the address.
 ssh_hint() {
     [ -z "${SSH_CONNECTION:-}" ] \
-        || echo "Over SSH? Run this on your own machine first: ssh -L $port:127.0.0.1:$port <this host>" >&2
+        || echo "Over SSH? Run this on your own machine first: ssh -L $HTTP_PORT:127.0.0.1:$HTTP_PORT <this host>" >&2
 }
 
 cmd=${1:-}
@@ -71,12 +71,12 @@ case "$cmd" in
             yarn dev
         fi
         dc up -d
-        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$port/"
+        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$HTTP_PORT/"
         ssh_hint
         ;;
     down) dc down ;;
     destroy) dc down --volumes ;;
-    url) echo "http://localhost:$port/"; ssh_hint ;;
+    url) echo "http://localhost:$HTTP_PORT/"; ssh_hint ;;
     composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
     # chamilo-exec: `exec` skips the entrypoint, which computes the database settings.
     console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo chamilo-exec php bin/console "$@" ;;
