@@ -114,10 +114,6 @@ For a PostgreSQL server, also set `DATABASE_DRIVER=pdo_pgsql` and the port
 ### Good to know
 
 - These files need Docker Compose 2.24 or later.
-- podman-compose doesn't read `COMPOSE_FILE` from `.env`. Pass the files on
-  every command instead, e.g.
-  `podman-compose -f docker-compose.yml -f docker-compose.mysql.yml up -d`, or export
-  `COMPOSE_FILE` in the shell.
 - **Switching an existing site** to another database doesn't move its data.
   Each one has its own volume (`db_data`, `mysql_data`, `postgres_data`), so
   the site would start with an empty database. Between MariaDB and MySQL, dump
@@ -154,9 +150,8 @@ the tree (gitignored), not on the state volume, and the container runs as your
 uid, so you can edit every file it writes. The first start shows the web
 installer, as in the standard setup.
 
-Always start it with `dev/chamilo-dev`: the script is what limits it to
-`127.0.0.1`. With `docker-compose.dev.yml` alone, the debug site would listen on
-every network interface.
+Always start it with `dev/chamilo-dev`, which gives each tree its own project and
+port. It only listens on `127.0.0.1`, as debug is on.
 
 ### With podman
 
@@ -174,10 +169,8 @@ usual. It conflicts with Docker's own packages; without it, set
 `COMPOSE="podman compose"` for every `chamilo-dev` command. "Cannot connect to the
 Docker daemon" means that the socket isn't enabled.
 
-podman-compose, a separate project, also works (`COMPOSE=podman-compose`), but only
-from **1.4.0**, for the production setup too: older versions don't expand some of
-the variables in `docker-compose.yml`. Debian 13 packages 1.3.0: use Docker Compose
-there.
+podman-compose, a separate project, is not supported, for the production setup
+either: it merges the compose files differently.
 
 Rootless engines work, and the script detects them: the stack then runs as the
 container's root, which is your own user on the host, so the files it writes are
