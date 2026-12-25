@@ -80,6 +80,33 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 
 Chamilo 3 needs PHP 8.3 or later.
 
+## Debian or Alpine
+
+The image is based on Debian. An experimental Alpine version takes about 0.84 GB
+instead of 0.95 GB. Set `PHP_OS=alpine` in `.env` and run
+`docker compose up -d --build`, or without compose:
+
+```bash
+docker build --build-arg PHP_OS=alpine -t chamilo-lms:alpine .
+```
+
+Both use the same volume, so you can switch from one to the other.
+
+**Known problems on Alpine:**
+
+- Accented names of some downloaded files come out differently ("Évaluation
+  élève" becomes "'Evaluation 'el`eve"), and a name written only in Greek or
+  Cyrillic becomes empty. PHP in the official Alpine images uses GNU libiconv
+  instead of glibc's iconv, and Chamilo makes these names with `iconv()`, which
+  each library handles its own way. The fix belongs in Chamilo:
+  [chamilo-lms#10052](https://github.com/chamilo/chamilo-lms/issues/10052).
+- Lists that Chamilo sorts by language rules (with `strcoll()`) are sorted by
+  byte value instead: capitals first, accented letters last. Alpine's C library
+  (musl) has no language rules for sorting. Chamilo does this in one place: the
+  courses of each session on a learner's progress page. The fix also belongs in Chamilo:
+  sorting with the intl extension's `Collator`, which gives the same order on
+  both: [chamilo-lms#10282](https://github.com/chamilo/chamilo-lms/issues/10282).
+
 ## Choosing the database
 
 The image supports three backends, chosen **when the container starts** with
@@ -216,7 +243,7 @@ install against another backend; the image's LMS must support it.
 
 ## Image size
 
-~0.9 GB (LMS source + built front-end assets + production-only Composer
+~0.9 GB, or ~0.8 GB on Alpine (LMS source + built front-end assets + production-only Composer
 packages + PHP + nginx). Node and `node_modules` stay in the build stage, and so
 do the compilers of the official PHP image. The nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous
@@ -238,3 +265,13 @@ RUN apt-get update \
 ```
 
 `apt-mark manual` keeps the library that the extension needs at runtime.
+
+On Alpine, `dpkg` is needed too:
+
+```dockerfile
+FROM chamilo-lms:alpine
+RUN apk add --no-cache gmp \
+    && apk add --no-cache --virtual .phpize-deps $PHPIZE_DEPS dpkg gmp-dev \
+    && docker-php-ext-install gmp \
+    && apk del --no-network .phpize-deps
+```

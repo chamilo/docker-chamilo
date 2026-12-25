@@ -16,7 +16,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | Three stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers. Final (`FROM scratch`): copies the files of `php`, then the LMS tree, installs Composer deps, PHP settings. |
+| `Dockerfile` | Three stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers (`php-debian` or `php-alpine`, chosen with `PHP_OS`). Final (`FROM scratch`): copies the files of `php`, then the LMS tree, installs Composer deps, PHP settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `chamilo-env`, `chamilo-exec` | Database settings shared by the entrypoint and `chamilo-exec`, the wrapper for commands in a running container (gotcha 11). |
@@ -40,6 +40,9 @@ docker build --build-arg CHAMILO_LMS_REF=v3.0.0 -t chamilo-lms .
 
 # Another PHP version (8.3 is the default, 8.4 is tested too)
 docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
+
+# Alpine instead of Debian (experimental)
+docker build --build-arg PHP_OS=alpine -t chamilo-lms:alpine .
 
 # podman: docker format (or HEALTHCHECK is silently dropped), and --jobs 2 to
 # build the Node and PHP stages in parallel (docker does that by default)
@@ -243,8 +246,8 @@ picks what CI builds from the files changed:
 
 | Changed | CI builds |
 |---------|-----------|
-| `Dockerfile` or `build.yml` | every tested PHP version |
-| anything else in the image or `tests/` | the default version |
+| `Dockerfile` or `build.yml` | every tested PHP version, and Alpine |
+| anything else in the image or `tests/` | the default version, on Debian and Alpine |
 | only compose files, `dev/`, `.env.example` or other files outside the image | nothing (the compose files and the scripts are still checked) |
 | only `*.md` | CI doesn't run |
 
@@ -259,7 +262,7 @@ cache scope in `.github/workflows/dep-drift.yml`, and the docs (`README.md`,
 `SETUP.md`, `.env.example`, this file). Keep the default on a version
 Chamilo's own CI runs.
 
-PHP 8.5 and 8.6 are experimental (`continue-on-error`).
+PHP 8.5, PHP 8.6 and Alpine are experimental (`continue-on-error`).
 Chamilo is packaged and locked for PHP 8.3; Composer doesn't complain on
 newer PHP because the LMS's `composer.json` sets `config.platform.php` to 8.3,
 so what the tests check is that the 8.3-locked code runs on the newer
@@ -284,6 +287,8 @@ need it).
   `RUN`: the libraries it links to are found with `ldd` and kept. A library
   that is only loaded at runtime (`dlopen`) isn't found that way: add its
   package to the first `apt-get install`, which is kept whole.
+- The extensions are listed once (`ARG PHP_EXTENSIONS`), but the `php-debian`
+  and `php-alpine` stages each have their own package list: change both.
 - Keep `.dockerignore` covering `.git`, `.github`, `*.log`, `tmp/`, `tests/`,
   and a blanket `*.md` for the docs (they're for humans, not the build).
 - The old `000-default.conf` (Apache vhost) was removed — this image is
