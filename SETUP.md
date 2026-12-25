@@ -167,6 +167,11 @@ export COMPOSE=podman-compose       # for every chamilo-dev command
 chamilo-dev up
 ```
 
+It must be podman-compose **1.4.0 or later**, for the production setup too: older
+versions don't expand some of the variables in `docker-compose.yml`. Debian 13
+packages 1.3.0, so install a newer one there, for example with
+`pipx install podman-compose`.
+
 Rootless engines work, and the script detects them: the stack then runs as the
 container's root, which is your own user on the host, so the files it writes are
 still yours.

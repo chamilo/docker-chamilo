@@ -34,6 +34,11 @@ HTTP_PORT=127.0.0.1:$port
 # on the host. In any other engine it is the real root: never use 0 there.
 COMPOSE=${COMPOSE:-docker compose}
 engine=${COMPOSE%%[ -]*}   # docker or podman
+# Before 1.4.0, podman-compose leaves ${DATABASE_DRIVER:-...} and others unexpanded.
+if $COMPOSE --version 2>/dev/null | grep -qE '^podman-compose version (0|1\.[0-3])\.'; then
+    echo "chamilo-dev: podman-compose is too old, 1.4.0 or later is needed (see SETUP.md)" >&2
+    exit 1
+fi
 if "$engine" info 2>/dev/null | grep -qE '^ *rootless(: true)?$'; then
     CHAMILO_UID=0 CHAMILO_GID=0
 else
