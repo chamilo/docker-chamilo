@@ -160,17 +160,24 @@ every network interface.
 
 ### With podman
 
-The script uses `docker compose` unless told otherwise. For podman-compose:
+Use Docker Compose there too: it talks to podman through podman's API socket. The
+distribution's packages are enough, on Debian 13 for example:
 
 ```bash
-export COMPOSE=podman-compose       # for every chamilo-dev command
+sudo apt install podman podman-docker docker-compose uidmap passt aardvark-dns dbus-user-session
+systemctl --user enable --now podman.socket     # as yourself, not root
 chamilo-dev up
 ```
 
-It must be podman-compose **1.4.0 or later**, for the production setup too: older
-versions don't expand some of the variables in `docker-compose.yml`. Debian 13
-packages 1.3.0, so install a newer one there, for example with
-`pipx install podman-compose`.
+`podman-docker` provides the `docker` command, so `docker compose` works as
+usual. It conflicts with Docker's own packages; without it, set
+`COMPOSE="podman compose"` for every `chamilo-dev` command. "Cannot connect to the
+Docker daemon" means that the socket isn't enabled.
+
+podman-compose, a separate project, also works (`COMPOSE=podman-compose`), but only
+from **1.4.0**, for the production setup too: older versions don't expand some of
+the variables in `docker-compose.yml`. Debian 13 packages 1.3.0: use Docker Compose
+there.
 
 Rootless engines work, and the script detects them: the stack then runs as the
 container's root, which is your own user on the host, so the files it writes are

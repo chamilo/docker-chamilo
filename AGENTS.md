@@ -172,8 +172,9 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
    `healthcheck.test` (hence `!override` there), and it fails on `!override`
    for `environment` in list form. It doesn't expand variables inside
    `!override`. It must be 1.4.0 or later (Debian 13 has 1.3.0): older versions
-   leave `X=${X:-default}` unexpanded, and ignore `run --no-deps`. After
-   changing a compose file, compare the merged result of
+   leave `X=${X:-default}` unexpanded, and ignore `run --no-deps`. So the docs
+   recommend Docker Compose on podman (through `podman.socket`), not podman-compose.
+   After changing a compose file, compare the merged result of
    `docker compose ... config` and `podman-compose ... config` for each override.
    CI only checks Docker Compose, except for the development stack (gotcha 12),
    which it checks with both.

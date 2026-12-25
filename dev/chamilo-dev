@@ -12,7 +12,8 @@
 #
 # The tree is $CHAMILO_SRC, or the current directory. The port is $HTTP_PORT, or
 # one derived from the tree's path (18000-18999), so it stays the same.
-# $COMPOSE picks the compose tool: "docker compose" (default) or podman-compose.
+# $COMPOSE picks the compose tool: "docker compose" (default), "podman compose"
+# or podman-compose.
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -36,7 +37,7 @@ COMPOSE=${COMPOSE:-docker compose}
 engine=${COMPOSE%%[ -]*}   # docker or podman
 # Before 1.4.0, podman-compose leaves ${DATABASE_DRIVER:-...} and others unexpanded.
 if $COMPOSE --version 2>/dev/null | grep -qE '^podman-compose version (0|1\.[0-3])\.'; then
-    echo "chamilo-dev: podman-compose is too old, 1.4.0 or later is needed (see SETUP.md)" >&2
+    echo "chamilo-dev: podman-compose is too old (1.4.0 or later is needed): use Docker Compose, see \"With podman\" in SETUP.md" >&2
     exit 1
 fi
 if "$engine" info 2>/dev/null | grep -qE '^ *rootless(: true)?$'; then
