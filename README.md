@@ -82,8 +82,8 @@ Chamilo 3 needs PHP 8.3 or later.
 
 ## Debian or Alpine
 
-The image is based on Debian. An experimental Alpine version takes about 0.82 GB
-instead of 0.9 GB. Set `PHP_OS=alpine` in `.env` and run
+The image is based on Debian. An experimental Alpine version takes about 0.84 GB
+instead of 0.95 GB. Set `PHP_OS=alpine` in `.env` and run
 `docker compose up -d --build`, or without compose:
 
 ```bash
@@ -92,13 +92,20 @@ docker build --build-arg PHP_OS=alpine -t chamilo-lms:alpine .
 
 Both use the same volume, so you can switch from one to the other.
 
-**Known problem on Alpine:** accented names of some downloaded files come out
-differently ("Évaluation élève" becomes "'Evaluation 'el`eve"), and a name
-written only in Greek or Cyrillic becomes empty. PHP in the official Alpine
-images uses GNU libiconv instead of glibc's iconv, and Chamilo makes these
-names with `iconv()`, which each library handles its own way. The fix belongs
-in Chamilo:
-[chamilo-lms#10052](https://github.com/chamilo/chamilo-lms/issues/10052).
+**Known problems on Alpine:**
+
+- Accented names of some downloaded files come out differently ("Évaluation
+  élève" becomes "'Evaluation 'el`eve"), and a name written only in Greek or
+  Cyrillic becomes empty. PHP in the official Alpine images uses GNU libiconv
+  instead of glibc's iconv, and Chamilo makes these names with `iconv()`, which
+  each library handles its own way. The fix belongs in Chamilo:
+  [chamilo-lms#10052](https://github.com/chamilo/chamilo-lms/issues/10052).
+- Lists that Chamilo sorts by language rules (with `strcoll()`) are sorted by
+  byte value instead: capitals first, accented letters last. Alpine's C library
+  (musl) has no language rules for sorting. Chamilo does this in one place: the
+  courses of each session on a learner's progress page. The fix also belongs in Chamilo:
+  sorting with the intl extension's `Collator`, which gives the same order on
+  both: [chamilo-lms#10282](https://github.com/chamilo/chamilo-lms/issues/10282).
 
 ## Choosing the database
 

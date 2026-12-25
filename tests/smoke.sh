@@ -162,7 +162,14 @@ docker rm -f "$x" >/dev/null
 # en_GB.utf8 that setlocale() accepts, and leaves the list as is if none exists.
 check "default LANG is en_US.UTF-8" "en_US.UTF-8" \
     "$(timeout 60 docker run --rm "$IMAGE" sh -c 'echo "$LANG"' 2>/dev/null || true)"
-check "locale en_US.utf8 exists, so collation sorts (a A b B, not A B a b)" "a,A,b,B" \
+# Alpine's C library (musl) accepts any locale name, but sorts by byte value
+# (see "Debian or Alpine" in README.md).
+if docker run --rm "$IMAGE" test -f /etc/alpine-release 2>/dev/null; then
+    label="locale en_US.utf8 is accepted (Alpine: sorted by byte, A B a b)" sorted="A,B,a,b"
+else
+    label="locale en_US.utf8 exists, so collation sorts (a A b B, not A B a b)" sorted="a,A,b,B"
+fi
+check "$label" "$sorted" \
     "$(timeout 60 docker run --rm "$IMAGE" php -r '
         $a = ["b", "A", "a", "B"];
         if (!setlocale(LC_COLLATE, "en_US.utf8")) { echo "no en_US.utf8"; exit; }

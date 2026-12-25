@@ -135,11 +135,12 @@ ARG PHP_EXTENSIONS
 #   coreutils       : entrypoint.sh needs its `cp -n`; Alpine's own silently skips
 #                     folders that exist
 #   icu-data-full   : all languages for the intl extension (Alpine's default is English only)
+#   poppler-utils   : pdftotext, as on Debian
 #   setpriv, shadow : entrypoint.sh's development mode (Alpine's own setpriv
 #                     can't change the user, and it has no usermod)
 # The virtual package must be called .phpize-deps: docker-php-ext-install looks
 # for that name and would otherwise install and remove the compilers itself.
-RUN apk add --no-cache ca-certificates coreutils curl icu-data-full nginx setpriv shadow \
+RUN apk add --no-cache ca-certificates coreutils curl icu-data-full nginx poppler-utils setpriv shadow \
     && apk add --no-cache --virtual .phpize-deps \
       $PHPIZE_DEPS \
       freetype-dev \
