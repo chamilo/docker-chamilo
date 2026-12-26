@@ -2,13 +2,12 @@
 #
 #   docker compose -f docker-compose.yml -f docker-compose.mysql.yml up -d --build
 #
-# Needs Docker Compose 2.24 or later (for !override). See "Choosing the
-# database" in SETUP.md.
+# Needs Docker Compose 2.24 or later (for !override). See "Choosing the database"
+# in SETUP.md.
 services:
   db:
     image: docker.io/library/mysql:8.4
-    # Added to the MARIADB_* variables of docker-compose.yml, which MySQL ignores.
-    environment:
+    environment: !override
       - MYSQL_ROOT_PASSWORD=${DATABASE_ROOT_PASSWORD:?required in .env}
       - MYSQL_DATABASE=${DATABASE_NAME:-chamilo}
       - MYSQL_USER=${DATABASE_USER:-chamilo}
@@ -20,7 +19,7 @@ services:
     # temporary server that only answers on the socket. ping needs no password:
     # it succeeds as soon as the server answers.
     healthcheck:
-      test: !override ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 10s
       timeout: 5s
       retries: 10

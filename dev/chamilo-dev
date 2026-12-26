@@ -12,7 +12,7 @@
 #
 # The tree is $CHAMILO_SRC, or the current directory. The port is $HTTP_PORT, or
 # one derived from the tree's path (18000-18999), so it stays the same.
-# $COMPOSE picks the compose tool: "docker compose" (default) or podman-compose.
+# $COMPOSE picks the compose tool: "docker compose" (default) or "podman compose".
 set -eu
 
 HERE=$(cd "$(dirname "$0")/.." && pwd)
@@ -25,15 +25,14 @@ name=$(basename "$CHAMILO_SRC" | tr -c 'a-zA-Z0-9\n' '-' | tr 'A-Z' 'a-z')
 # project name would mean sharing (and destroying) one database.
 sum=$(printf %s "$CHAMILO_SRC" | cksum | cut -d' ' -f1)
 COMPOSE_PROJECT_NAME=${COMPOSE_PROJECT_NAME:-chamilo-$name-$sum}
-port=${HTTP_PORT:-$((18000 + sum % 1000))}
-# Loopback only: the stack runs with debug on and well-known passwords.
-HTTP_PORT=127.0.0.1:$port
+# docker-compose.dev.yml publishes it on 127.0.0.1 only.
+HTTP_PORT=${HTTP_PORT:-$((18000 + sum % 1000))}
 
 # The user the stack runs as: you, so the files it writes in the tree are yours.
 # In a rootless engine that is the container's root, which has only your rights
 # on the host. In any other engine it is the real root: never use 0 there.
 COMPOSE=${COMPOSE:-docker compose}
-engine=${COMPOSE%%[ -]*}   # docker or podman
+engine=${COMPOSE%% *}   # docker or podman
 if "$engine" info 2>/dev/null | grep -qE '^ *rootless(: true)?$'; then
     CHAMILO_UID=0 CHAMILO_GID=0
 else
@@ -52,8 +51,14 @@ dc() {
         -f "$HERE/docker-compose.yml" -f "$HERE/docker-compose.dev.yml" "$@"
 }
 
-# podman-compose only knows the node service with its profile on.
-yarn() { dc --profile tools run --rm node yarn "$@"; }
+yarn() { dc run --rm node yarn "$@"; }
+
+# Over SSH, localhost is not the machine your browser runs on. On stderr, so that
+# the output of `url` stays just the address.
+ssh_hint() {
+    [ -z "${SSH_CONNECTION:-}" ] \
+        || echo "Over SSH? Run this on your own machine first: ssh -L $HTTP_PORT:127.0.0.1:$HTTP_PORT <this host>" >&2
+}
 
 cmd=${1:-}
 [ $# -eq 0 ] || shift
@@ -66,11 +71,12 @@ case "$cmd" in
             yarn dev
         fi
         dc up -d
-        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$port/"
+        echo "Chamilo ($COMPOSE_PROJECT_NAME): http://localhost:$HTTP_PORT/"
+        ssh_hint
         ;;
     down) dc down ;;
     destroy) dc down --volumes ;;
-    url) echo "http://localhost:$port/" ;;
+    url) echo "http://localhost:$HTTP_PORT/"; ssh_hint ;;
     composer | php) dc run --rm --no-deps chamilo "$cmd" "$@" ;;
     # chamilo-exec: `exec` skips the entrypoint, which computes the database settings.
     console) dc exec --user "$CHAMILO_UID:$CHAMILO_GID" chamilo chamilo-exec php bin/console "$@" ;;

@@ -186,7 +186,7 @@ docker build --build-arg CHAMILO_LMS_REPO=<you>/chamilo-lms \
 
 `dev/chamilo-dev up`, run from a Chamilo working tree, starts that tree in the
 container with its own database and port, so several trees run side by side.
-It works with Docker Compose or podman-compose, rootless or not.
+It works with Docker Compose, on Docker or podman, rootless or not.
 See "Developing Chamilo" in [SETUP.md](SETUP.md).
 
 ## Requirements

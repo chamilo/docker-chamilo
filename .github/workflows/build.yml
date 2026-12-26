@@ -106,16 +106,14 @@ jobs:
             docker compose --env-file .env.example -f docker-compose.yml $extra config --quiet
           done
 
-      # Same for the development stack, through its script and with both compose
-      # tools. It runs with debug on: check that it listens on loopback only.
+      # Same for the development stack, through its script. It runs with debug
+      # on: check that it listens on loopback only.
       - name: Check the development stack's settings
         run: |
           mkdir -p "$RUNNER_TEMP/tree/bin"
           touch "$RUNNER_TEMP/tree/composer.json" "$RUNNER_TEMP/tree/bin/console"
-          pipx install podman-compose==1.6.0
           export CHAMILO_SRC="$RUNNER_TEMP/tree"
-          COMPOSE="docker compose" dev/chamilo-dev compose config | grep 'host_ip: 127.0.0.1'
-          COMPOSE=podman-compose dev/chamilo-dev compose config | grep -E '127\.0\.0\.1:[0-9]+:80$'
+          dev/chamilo-dev compose config | grep 'host_ip: 127.0.0.1'
 
   lint:
     name: Lint the scripts

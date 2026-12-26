@@ -167,14 +167,14 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
    temporary server that answers `mariadb-admin ping` but refuses network
    connections. Wait with the image's `healthcheck.sh --connect
    --innodb_initialized` (as compose does), not with ping.
-9. **Compose overrides must work in podman-compose too.** It merges files
-   differently from Docker Compose: it appends to lists such as
-   `healthcheck.test` (hence `!override` there), and it fails on `!override`
-   for `environment` in list form. It doesn't expand variables inside
-   `!override`. After changing a compose file, compare the
-   merged result of `docker compose ... config` and `podman-compose ... config`
-   for each override. CI only checks Docker Compose, except for the development
-   stack (gotcha 12), which it checks with both.
+9. **Only Docker Compose is supported, 2.24 or later, on Docker or podman.**
+   On podman it uses `podman.socket` (see "With podman" in `SETUP.md`). Not
+   podman-compose: it merges the files differently, and Debian 13's version
+   misreads them. In an override, lists such as `ports` and `volumes` are added
+   to the base file's, and `environment` is merged by key: use `!override` to
+   replace them, `!reset` to remove. `healthcheck.test` is always replaced. After
+   changing a compose file, check the result of `docker compose ... config` for
+   each override; CI only checks that they parse.
 10. **No TLS.** The image speaks plain HTTP on :80. Terminate TLS in front of
     it and set `TRUSTED_PROXIES` (the proxy's address or `PRIVATE_SUBNETS`) so
     the app trusts `X-Forwarded-Proto` and builds `https://` links.
@@ -209,13 +209,14 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     `CHAMILO_LINK_STATE=0` skips the state links, so `.env`, uploads and logs
     stay in the mounted tree. Both are unset in production: the default path
     is unchanged. The dev stack is `APP_ENV=dev` with debug, so it is published on
-    `127.0.0.1` only (the script puts the address in `HTTP_PORT`). In a rootless
+    `127.0.0.1` only (`ports` in `docker-compose.dev.yml`). In a rootless
     engine the script sets `CHAMILO_UID=0`, as the container's root is the host
-    user there; on a rootful one that would be the real root. It must work with
-    both `docker compose` and `COMPOSE=podman-compose`: CI checks the merged
-    files with both, but does not start the stack. Several agents or sessions
+    user there; on a rootful one that would be the real root. CI
+    checks the merged files, but does not start the stack. Several agents or sessions
     must each use their own `git worktree`: the stacks are isolated, the tree is
-    not.
+    not. On a remote host, run the script there, next to the tree: a local client
+    with a remote engine can't mount it. Over SSH the script prints the tunnel
+    command, on stderr because `url` must output only the address.
 
 13. **Locale and `poppler-utils` are in the first `apt-get install`, on purpose.**
     The base image has only `C`/`POSIX`, and the LMS's `utf8_sort()` leaves a

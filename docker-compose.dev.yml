@@ -13,9 +13,10 @@ services:
   chamilo:
     # One image for all the stacks, instead of one build per project name.
     image: chamilo-lms-dev
-    # The port is the base file's: dev/chamilo-dev puts 127.0.0.1 in HTTP_PORT,
-    # as this stack runs APP_ENV=dev with debug on. (Not `ports: !override`:
-    # podman-compose doesn't expand variables in it.)
+    # Replaces the base file's port: loopback only, as this stack runs
+    # APP_ENV=dev with debug on.
+    ports: !override
+      - "127.0.0.1:${HTTP_PORT:-8080}:80"
     volumes:
       - ${CHAMILO_SRC:?set CHAMILO_SRC to the Chamilo working tree}:/app/chamilo-lms
     environment:
