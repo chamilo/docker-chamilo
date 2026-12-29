@@ -20,8 +20,8 @@ command runs instead of the web tier, e.g.
 
 Everything the LMS writes at runtime lives in one volume, mounted at
 `/var/lib/chamilo` (`chamilo_data` in the compose file): the `.env` and
-config files the web installer writes, the JWT keys, uploads, themes and
-logs. The rest of the app stays in the image, so rebuilding or upgrading the
+config files the web installer writes, the JWT keys, uploads, themes, the
+terms of the sub-languages and logs. The rest of the app stays in the image, so rebuilding or upgrading the
 image keeps the installation. Back up `chamilo_data` together with the
 database (`db_data`, or `mysql_data` / `postgres_data`).
 
@@ -50,6 +50,17 @@ database is kept.
 `docker compose up -d --build --remove-orphans` to remove the old Redis
 container. Its `redis_data` volume is kept; Chamilo never used it by default,
 so you can delete it if you didn't use Redis yourself.
+
+**Upgrading with sub-languages:** older versions of this image kept their terms
+in the container only. Copy them before you upgrade, as replacing the container
+deletes them:
+
+```bash
+docker compose cp chamilo:/app/chamilo-lms/var/translations ./translations-backup
+docker compose up -d --build
+docker compose cp ./translations-backup/. chamilo:/var/lib/chamilo/translations/
+docker compose exec chamilo chown -R www-data:www-data /var/lib/chamilo/translations
+```
 
 Then open **http://localhost/** — the LMS **first-run installer** walks you
 through creating the database, the admin account, and completing the install.

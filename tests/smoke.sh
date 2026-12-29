@@ -79,7 +79,7 @@ check "gd writes and reads JPEG, WebP, PNG" "jpeg webp png" "$(in_app php -r '
 check "gd draws text with fonts (FreeType)" yes "$(in_app php -r 'echo function_exists("imagettftext") ? "yes" : "no";')"
 
 # --- Persistent state ----------------------------------------------------------
-for p in .env config/jwt config/storage_keys config/settings_overrides.yaml var/upload var/themes var/log; do
+for p in .env config/jwt config/storage_keys config/settings_overrides.yaml var/upload var/themes var/translations var/log; do
     check "$p links into the volume" "/var/lib/chamilo" "$(in_app readlink "/app/chamilo-lms/$p" | cut -d/ -f1-4)"
 done
 # The installer creates config/*.yaml through a dangling link: it must land on the volume.
