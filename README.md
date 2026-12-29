@@ -219,8 +219,9 @@ install against another backend; the image's LMS must support it.
 ## Image size
 
 ~0.9 GB (LMS source + built front-end assets + production-only Composer
-packages + PHP + nginx). Node and `node_modules` stay in the build stage, and so
-do the compilers of the official PHP image. The nested `.git` of the LMS
+packages + PHP + nginx). Node, `node_modules` and the front-end's sources
+(`assets/`) stay in the build stage, and so do the compilers of the official PHP
+image. The nested `.git` of the LMS
 source is excluded at build time — the old 1.2 GiB `.git` from the previous
 approach is gone.
 

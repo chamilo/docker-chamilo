@@ -46,12 +46,17 @@ WORKDIR /src
 # is the same for a tag or a full SHA. Same steps as the LMS's own CI:
 # corepack + `yarn install` + `encore production`. node_modules and the yarn
 # cache are build-only: dropped before the tree is handed to the final stage.
+# So are the sources in assets/, except en_US.json: the LMS reads its keys at
+# runtime, to serve the terms of the sublanguages to the Vue pages.
 RUN curl -fsSL "https://github.com/${CHAMILO_LMS_REPO}/archive/${CHAMILO_LMS_REF}.tar.gz" \
       | tar -xz --strip-components=1 \
     && corepack enable \
     && yarn install --immutable \
     && NODE_OPTIONS=--max-old-space-size=4096 yarn run encore production \
     && test -f public/build/entrypoints.json \
+    && test -f assets/locales/en_US.json \
+    && find assets -type f ! -path assets/locales/en_US.json -delete \
+    && find assets -type d -empty -delete \
     && rm -rf node_modules .yarn/cache /root/.cache /root/.yarn
 
 # --- php ----------------------------------------------------------------------
