@@ -133,7 +133,7 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
    entrypoint links exactly what the LMS writes at runtime into that volume:
    `.env`, `config/{authentication,settings_overrides,plugin}.yaml`,
    `config/jwt/`, `config/storage_keys/`, `var/upload/`, `var/themes/`,
-   `var/log/`, `var/data/` (the SQLite file). Everything else — code, the rest of `config/` and `var/`,
+   `var/translations/`, `var/log/`, `var/data/` (the SQLite file). Everything else — code, the rest of `config/` and `var/`,
    `var/cache` — stays in the image so that an upgrade really upgrades it.
    Don't mount all of `var/` or `config/`: a named volume freezes the files it
    was first seeded with. If a new LMS version writes somewhere new at

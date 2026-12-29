@@ -42,6 +42,7 @@ fi
 #   config/storage_keys/               key files for external storage (admin)
 #   var/upload/                        uploaded files (Flysystem)
 #   var/themes/                        themes, incl. ones made by admins
+#   var/translations/                  terms of the sublanguages (admin)
 #   var/log/                           application logs
 #   var/data/                          the SQLite database file (DATABASE_DRIVER=pdo_sqlite)
 
@@ -87,6 +88,7 @@ if [ "${CHAMILO_LINK_STATE:-1}" != 0 ]; then
     link_dir  config/storage_keys              config/storage_keys
     link_dir  var/upload                       upload
     link_dir  var/themes                       themes
+    link_dir  var/translations                 translations
     link_dir  var/log                          log
     link_dir  var/data                         data
 fi
