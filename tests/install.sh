@@ -184,5 +184,14 @@ verify_site "new container"
 check "new container: .env still says installed" 1 "$(docker exec "$APP" grep -c "^APP_INSTALLED='1'" /app/chamilo-lms/.env)"
 check "new container: JWT keys kept" yes "$(docker exec "$APP" sh -c '[ -s config/jwt/private.pem ] && echo yes')"
 
+# --- Terms of a sublanguage --------------------------------------------------------
+# The LMS serves the terms that a .po file of var/translations/ redefines, if they
+# are in assets/locales/en_US.json: the only file of assets/ kept in the image.
+docker exec -u www-data "$APP" sh -c 'mkdir -p var/translations && printf "%s\n" \
+    "msgid \"\"" "msgstr \"Content-Type: text/plain; charset=UTF-8\\n\"" "" \
+    "msgid \"Last name\"" "msgstr \"Install test term\"" > var/translations/messages.en_US.po'
+check "a redefined term reaches the Vue pages" '{"Last name":"Install test term"}' \
+    "$(curl -s --max-time 60 "$URL/locales/en_US.json")"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "install: all checks passed"; else echo "install: $fails check(s) failed"; exit 1; fi

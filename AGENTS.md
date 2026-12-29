@@ -286,6 +286,11 @@ need it).
   repo works, gotchas). Check the comments in the changed files too.
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
+- The `assets` stage deletes the LMS's `assets/` after the front-end build, except
+  `assets/locales/en_US.json`: the LMS reads its keys at runtime, and without it
+  the terms of a sublanguage silently disappear from the Vue pages
+  (`tests/install.sh` checks one). If an LMS upgrade reads another file of
+  `assets/`, keep it too.
 - The `-dev` packages that compile the PHP extensions, and the compilers of the
   official PHP image, are purged at the end of the `php` stage. The `base` stage
   copies the result into an empty image: the compilers are in a layer of the
