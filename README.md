@@ -204,9 +204,11 @@ See "Developing Chamilo" in [SETUP.md](SETUP.md).
 
 `tests/smoke.sh <image>` runs a built image without a database and checks the
 web tier, PHP settings, the state volume, command handling and supervision.
+`tests/smoke-dev.sh <image>` checks the development image
+(`docker build --target dev`).
 `tests/install.sh <image>` installs the LMS against a throwaway MariaDB,
 checks that pages render and that the admin can log in, and checks that a new
-container keeps the installation. CI runs both when a change can affect the
+container keeps the installation. CI runs all three when a change can affect the
 image: on every tested PHP version if the `Dockerfile` changes, on PHP 8.3
 otherwise. The MySQL installation runs on PHP 8.3. For an image built with a non-default version,
 run `PHP_VER=8.4 tests/smoke.sh <image>`.

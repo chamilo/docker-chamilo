@@ -13,6 +13,9 @@ services:
   chamilo:
     # One image for all the stacks, instead of one build per project name.
     image: chamilo-lms-dev
+    # Without the LMS, which the working tree replaces: see `dev` in the Dockerfile.
+    build:
+      target: dev
     # Replaces the base file's port: loopback only, as this stack runs
     # APP_ENV=dev with debug on.
     ports: !override

@@ -129,9 +129,13 @@ time without sharing state.
 
 ```bash
 cd /path/to/chamilo-lms-worktree
-/path/to/docker-chamilo/dev/chamilo-dev up   # first run: image, composer, yarn (~10 min)
+/path/to/docker-chamilo/dev/chamilo-dev up   # first run: image, composer, yarn
 # → http://localhost:<port>/  (printed; derived from the tree's path, or set HTTP_PORT)
 ```
+
+The image has the PHP, nginx and settings of the production one, without Chamilo.
+It adds `git`, and `pcov` for the code coverage of PHPUnit, which is off unless
+you ask for it: `php -d pcov.enabled=1 bin/phpunit --coverage-text`.
 
 The code comes from the tree, so edits show at once. `vendor/` and
 `public/build/` are in the tree too (both are gitignored). Other commands:
