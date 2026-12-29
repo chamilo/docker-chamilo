@@ -291,3 +291,7 @@ need it).
   nginx + FPM, not Apache mod_php. Don't reintroduce Apache.
 - Commits to chamilo/docker-chamilo must be **signed** (verified signatures
   are required to merge).
+- **No AI model self-advertisement.** Commit messages, pull requests, issues
+  and comments on GitHub *cannot* include a signature promoting a particular AI
+  model. We consider them to be the responsibility of the one *person*
+  submitting them, and AI to be a tool in the hands of that person.
