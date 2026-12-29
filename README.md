@@ -82,8 +82,8 @@ Chamilo 3 needs PHP 8.3 or later.
 
 ## Debian or Alpine
 
-The image is based on Debian. An experimental Alpine version takes about 0.84 GB
-instead of 0.95 GB. Set `PHP_OS=alpine` in `.env` and run
+The image is based on Debian. An experimental Alpine version takes about 0.80 GB
+instead of 0.90 GB. Set `PHP_OS=alpine` in `.env` and run
 `docker compose up -d --build`, or without compose:
 
 ```bash
@@ -102,10 +102,10 @@ Both use the same volume, so you can switch from one to the other.
   [chamilo-lms#10052](https://github.com/chamilo/chamilo-lms/issues/10052).
 - Lists that Chamilo sorts by language rules (with `strcoll()`) are sorted by
   byte value instead: capitals first, accented letters last. Alpine's C library
-  (musl) has no language rules for sorting. Chamilo does this in one place: the
-  courses of each session on a learner's progress page. The fix also belongs in Chamilo:
-  sorting with the intl extension's `Collator`, which gives the same order on
-  both: [chamilo-lms#10282](https://github.com/chamilo/chamilo-lms/issues/10282).
+  (musl) has no language rules for sorting. Chamilo 3.0.2 does this in one place:
+  the courses of each session on a learner's progress page. Fixed in Chamilo's
+  `master`, which gives the same order on both systems:
+  [chamilo-lms#10425](https://github.com/chamilo/chamilo-lms/pull/10425).
 
 ## Choosing the database
 

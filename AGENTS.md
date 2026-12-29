@@ -16,7 +16,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers (`php-debian` or `php-alpine`, chosen with `PHP_OS`). `base` (`FROM scratch`): copies the files of `php`, adds Composer. `settings`: `base` plus the vhost, the PHP settings and the scripts. `dev`: `settings` plus git and pcov, without the LMS. Final, the default: `base`, then the LMS tree and its Composer deps, then the settings. |
+| `Dockerfile` | `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers (`php-debian` or `php-alpine`, chosen with `PHP_OS`). `base` (`FROM scratch`): copies the files of `php`, adds Composer. `settings`: `base` plus the vhost, the PHP settings and the scripts. `dev`: `settings` plus git and pcov, without the LMS (`dev-debian` or `dev-alpine`). Final, the default: `base`, then the LMS tree and its Composer deps, then the settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `chamilo-env`, `chamilo-exec` | Database settings shared by the entrypoint and `chamilo-exec`, the wrapper for commands in a running container (gotcha 11). |
@@ -304,7 +304,8 @@ need it).
   that is only loaded at runtime (`dlopen`) isn't found that way: add its
   package to the first `apt-get install`, which is kept whole.
 - The extensions are listed once (`ARG PHP_EXTENSIONS`), but the `php-debian`
-  and `php-alpine` stages each have their own package list: change both.
+  and `php-alpine` stages each have their own package list: change both. The same goes for
+  `dev-debian` and `dev-alpine`.
 - Keep `.dockerignore` covering `.git`, `.github`, `*.log`, `tmp/`, `tests/`,
   and a blanket `*.md` for the docs (they're for humans, not the build).
 - The old `000-default.conf` (Apache vhost) was removed — this image is

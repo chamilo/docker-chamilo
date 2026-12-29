@@ -4,7 +4,7 @@
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
 #
-# Stages (php has one version per system):
+# Stages (php and dev have one version per system):
 #   assets : Node — fetch the source at the pinned ref and build the front-end
 #            (webpack Encore -> public/build/). Without it every page of an
 #            installed LMS fails ("entrypoints.json does not exist").
@@ -14,7 +14,8 @@
 #            images below share, except the settings.
 #   settings : base + the vhost, the PHP settings and the scripts.
 #   dev    : settings + git and pcov, WITHOUT the LMS: dev/chamilo-dev mounts a
-#            working tree there. Built only with `--target dev`.
+#            working tree there. Built only with `--target dev`. It is dev-debian
+#            or dev-alpine, chosen with PHP_OS too.
 #   final  : base + the built source + Composer dependencies + the settings.
 #            The default target: it must stay the last stage.
 ARG PHP_VER=8.3
@@ -286,7 +287,7 @@ COPY --chmod=0755 entrypoint.sh healthcheck.sh chamilo-env chamilo-exec /usr/loc
 #   pcov : code coverage for PHPUnit. Off by default, as it slows PHP down: use
 #          `php -d pcov.enabled=1 bin/phpunit --coverage-...`. Not in 8.6, whose
 #          official image has no pecl.
-FROM settings AS dev
+FROM settings AS dev-debian
 RUN apt-get update && apt-get install -y --no-install-recommends git \
     && if command -v pecl > /dev/null; then \
          keep="$(apt-mark showmanual)" \
@@ -303,6 +304,22 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     # somebody else.
     && git config --system --add safe.directory '*' \
     && install -d -o www-data -g www-data /var/lib/chamilo
+
+# The same with Alpine's packages.
+FROM settings AS dev-alpine
+RUN apk add --no-cache git \
+    && if command -v pecl > /dev/null; then \
+         apk add --no-cache --virtual .phpize-deps $PHPIZE_DEPS dpkg \
+         && pecl install pcov \
+         && docker-php-ext-enable pcov \
+         && echo "pcov.enabled=0" >> /usr/local/etc/php/conf.d/docker-php-ext-pcov.ini \
+         && apk del --no-network .phpize-deps; \
+       fi \
+    && rm -rf /tmp/pear \
+    && git config --system --add safe.directory '*' \
+    && install -d -o www-data -g www-data /var/lib/chamilo
+
+FROM dev-${PHP_OS} AS dev
 WORKDIR /app/chamilo-lms
 
 # --- final --------------------------------------------------------------------

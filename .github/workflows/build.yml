@@ -212,6 +212,7 @@ jobs:
           load: true
           build-args: |
             PHP_VER=${{ matrix.php }}
+            PHP_OS=${{ matrix.os || 'debian' }}
           tags: chamilo-lms-ci:dev
 
       - name: Smoke test (development image)
