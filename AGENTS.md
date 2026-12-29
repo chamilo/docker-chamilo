@@ -16,7 +16,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 
 | File | Purpose |
 |------|---------|
-| `Dockerfile` | Three stages. `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers. Final (`FROM scratch`): copies the files of `php`, then the LMS tree, installs Composer deps, PHP settings. |
+| `Dockerfile` | `assets` (Node): fetches the LMS at `CHAMILO_LMS_REF`, builds the front-end (`public/build/`). `php`: the official PHP image, plus the extensions and nginx, minus the compilers. `base` (`FROM scratch`): copies the files of `php`, adds Composer. `settings`: `base` plus the vhost, the PHP settings and the scripts. `dev`: `settings` plus git and pcov, without the LMS. Final, the default: `base`, then the LMS tree and its Composer deps, then the settings. |
 | `nginx.conf` | The vhost: serves `public/` statics, proxies `.php` to FPM `127.0.0.1:9000`, passes the client's port in `HTTP_HOST`. |
 | `entrypoint.sh` | Links the persistent state into the app tree, then runs the command. Default `web`: FPM + nginx, container stops if either dies. |
 | `chamilo-env`, `chamilo-exec` | Database settings shared by the entrypoint and `chamilo-exec`, the wrapper for commands in a running container (gotcha 11). |
@@ -26,6 +26,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `docker-compose.mysql.yml`, `docker-compose.external-db.yml` | Overrides of `docker-compose.yml`: MySQL 8.4 as `db`, or no `db` at all. |
 | `docker-compose.dev.yml`, `dev/chamilo-dev` | Development: mounts a Chamilo working tree over `/app/chamilo-lms`, one isolated stack (database, cache, port) per tree. See "Developing Chamilo" in `SETUP.md`. |
 | `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands, development switches. |
+| `tests/smoke-dev.sh` | The same kind of checks for the `dev` image, with a minimal tree mounted. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
@@ -44,6 +45,9 @@ docker build --build-arg PHP_VER=8.4 -t chamilo-lms .
 # podman: docker format (or HEALTHCHECK is silently dropped), and --jobs 2 to
 # build the Node and PHP stages in parallel (docker does that by default)
 podman build --format docker --jobs 2 -t chamilo-lms .
+
+# The development image (dev/chamilo-dev builds it itself)
+docker build --target dev -t chamilo-lms-dev .
 ```
 
 A cold build takes ~6 min with docker or `podman --jobs 2` (~9 min with
@@ -51,8 +55,9 @@ plain podman); the Node front-end build is the bulk of it. After that:
 
 - Editing `nginx.conf`, the PHP runtime settings, `entrypoint.sh` or
   `healthcheck.sh` rebuilds only small layers (seconds): the Dockerfile keeps
-  them **after** the Composer layer. Keep it that way — anything added above
-  that layer invalidates the Node build and Composer on every edit.
+  them **after** the Composer layer (the final stage copies them from the
+  `settings` stage). Keep it that way — anything added above that layer, so in
+  the `base` stage, reruns Composer on every edit.
 - Changing `CHAMILO_LMS_REF` reruns the Node and Composer steps (~5-6 min).
   Build cache mounts for the yarn/Composer downloads were measured and left
   out: ~45 s saved per LMS version change, for ~660 MB of permanent cache.
@@ -71,6 +76,7 @@ change is about. Don't build them all: that is CI's job.
 ```bash
 tests/smoke.sh chamilo-lms     # ~1 min, no DB
 tests/install.sh chamilo-lms   # ~2 min, starts its own MariaDB
+tests/smoke-dev.sh chamilo-lms-dev   # a few seconds, the image built with --target dev
 DB_SERVER=mysql tests/install.sh chamilo-lms   # the same against MySQL
 
 PHP_VER=8.4 tests/smoke.sh chamilo-lms   # image built with a non-default PHP
@@ -203,7 +209,11 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     Test: `DATABASE_DRIVER=pdo_pgsql tests/install.sh <image built from an LMS
     master SHA>`; the default pin (v3.0.2) can only run `pdo_mysql`.
 
-12. **Development mode is entrypoint switches, not a second image.**
+12. **Development mode is entrypoint switches, plus an image without the LMS.**
+    The `dev` stage of the `Dockerfile` has the PHP, nginx, settings and scripts
+    of the production image (both are built from the same stages), but no LMS:
+    the mounted tree would hide it. Building it needs neither Node nor the
+    front-end. The switches work in both images:
     `CHAMILO_UID`/`CHAMILO_GID` renumber `www-data` to the host user (and make
     any other command run as it, via `setpriv`, not as root);
     `CHAMILO_LINK_STATE=0` skips the state links, so `.env`, uploads and logs
@@ -222,7 +232,7 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     The base image has only `C`/`POSIX`, and the LMS's `utf8_sort()` leaves a
     list unsorted unless one of `<lang>.utf8`, `en.utf8`, `en_US.utf8`,
     `en_GB.utf8` exists. The image generates `en_US.UTF-8` and sets
-    `LANG=en_US.UTF-8`. `LANG` must be in the **final** stage's `ENV`: that stage
+    `LANG=en_US.UTF-8`. `LANG` must be in the **`base`** stage's `ENV`: that stage
     is `FROM scratch` and inherits nothing. `locales` and `poppler-utils`
     (`pdftotext`) must be installed before `keep=$(apt-mark showmanual)`, or the
     cleanup that follows purges them. `tests/smoke.sh` checks the sort order and
@@ -277,7 +287,7 @@ need it).
 - Keep it **slim**: no LMS source, no `vendor/`, no `node_modules/`, no build
   artifacts.
 - The `-dev` packages that compile the PHP extensions, and the compilers of the
-  official PHP image, are purged at the end of the `php` stage. The final stage
+  official PHP image, are purged at the end of the `php` stage. The `base` stage
   copies the result into an empty image: the compilers are in a layer of the
   official image, so it must not be built `FROM` that image or the `php` stage.
   `FROM scratch` inherits no `ENV` or `STOPSIGNAL`: the Dockerfile sets them. To add an

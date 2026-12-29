@@ -4,13 +4,18 @@
 # It is fetched at build time from a pinned ref of chamilo/chamilo-lms, so
 # the image is fully reproducible and this repo stays small.
 #
-# Three stages:
+# Stages:
 #   assets : Node — fetch the source at the pinned ref and build the front-end
 #            (webpack Encore -> public/build/). Without it every page of an
 #            installed LMS fails ("entrypoints.json does not exist").
 #   php    : the official PHP image + extensions + nginx, compilers removed.
-#   final  : a copy of the php stage's files + the built source + Composer
-#            dependencies.
+#   base   : a copy of the php stage's files + Composer: everything the two
+#            images below share, except the settings.
+#   settings : base + the vhost, the PHP settings and the scripts.
+#   dev    : settings + git and pcov, WITHOUT the LMS: dev/chamilo-dev mounts a
+#            working tree there. Built only with `--target dev`.
+#   final  : base + the built source + Composer dependencies + the settings.
+#            The default target: it must stay the last stage.
 ARG PHP_VER=8.3
 # Node major for the asset build. Must ship corepack (Node <= 24), which runs
 # the yarn version the LMS pins (packageManager in its package.json).
@@ -129,12 +134,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && ! ldd "$extdir"/*.so /usr/local/bin/php /usr/local/sbin/php-fpm | grep 'not found' \
     && rm -rf /var/lib/apt/lists/*
 
-# --- final --------------------------------------------------------------------
+# --- base ---------------------------------------------------------------------
 # An empty image, so that the layers of the official PHP image (353 MB of
 # compilers) are not part of this one. FROM scratch inherits no settings: these
 # are the official image's, less the ones only used to compile PHP itself.
 # PHPIZE_DEPS lists the packages to install before adding a PHP extension.
-FROM scratch
+FROM scratch AS base
 COPY --from=php / /
 ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     PHP_INI_DIR=/usr/local/etc/php \
@@ -143,11 +148,12 @@ ENV PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
 STOPSIGNAL SIGQUIT
 
 # Layer order matters for build caching: everything above the big source +
-# Composer RUN below must change only when the LMS ref, the PHP version or
-# the extension list changes. Files edited often (nginx.conf, PHP runtime
-# settings, entrypoint, healthcheck) go AFTER it, so editing them rebuilds a
-# few small layers instead of re-running Composer (and, with no cache hit
-# on the assets stage, the whole front-end build).
+# Composer RUN of the final stage must change only when the LMS ref, the PHP
+# version or the extension list changes. Files edited often (nginx.conf, PHP
+# runtime settings, entrypoint, healthcheck) are in the `settings` stage, and the
+# final stage copies them AFTER that RUN, so editing them rebuilds a few small
+# layers instead of re-running Composer (and, with no cache hit on the assets
+# stage, the whole front-end build). Don't move them to `base`.
 
 # Web tier: drop the stock default vhost (ours is added further down).
 RUN rm -f /etc/nginx/sites-enabled/default \
@@ -162,6 +168,94 @@ RUN echo "memory_limit=4G" > /usr/local/etc/php/conf.d/zz-memory.ini
 
 # Composer, from the official image (no installer piped into php).
 COPY --from=docker.io/library/composer:2 /usr/bin/composer /usr/local/bin/composer
+
+# How a container starts, in both images. The scripts come from the `settings` stage.
+#
+# The entrypoint links the persistent state (/var/lib/chamilo — mount a
+# volume there) into the app tree, then runs the command. The default command,
+# `web`, runs PHP-FPM + nginx and stops the container if either one dies; any
+# other command runs as-is (e.g. `php bin/console ...`).
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["web"]
+
+EXPOSE 80
+
+# Healthy = nginx answers and reaches PHP-FPM (see healthcheck.sh). Note:
+# podman ignores HEALTHCHECK when building in its default OCI format (use
+# `--format docker`); docker-compose.yml repeats the check, which works on
+# both.
+HEALTHCHECK --start-period=30s --interval=30s --timeout=10s --retries=3 \
+  CMD ["/usr/local/bin/healthcheck.sh"]
+
+# --- settings -----------------------------------------------------------------
+# The runtime configuration, shared by the two images.
+FROM base AS settings
+
+# The vhost: listens on :80, proxies .php to PHP-FPM at 127.0.0.1:9000,
+# docroot /app/chamilo-lms/public.
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+
+# Production PHP settings. The base image ships no php.ini at all, so PHP
+# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
+# from the upstream production ini, then apply the LMS's needs on top:
+#   * uploads: match nginx's client_max_body_size (64m), or large uploads
+#     fail in PHP even though nginx accepted them;
+#   * expose_php off: no X-Powered-By version banner;
+#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
+#     (every 2s): the installer and admin actions rewrite PHP files under
+#     var/cache, and a stale opcache would serve the old ones.
+# Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
+# outranks the ini's 4G), so an ordinary web request can't
+# allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
+# LMS raises the limit itself where it needs more (the installer sets -1, the
+# updater 4G), and php_admin_value would block that — a fresh install then
+# dies at 256M.
+RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
+    && { \
+         echo "upload_max_filesize = 64M"; \
+         echo "post_max_size = 64M"; \
+         echo "max_execution_time = 300"; \
+         echo "expose_php = Off"; \
+         echo "date.timezone = UTC"; \
+         echo "opcache.memory_consumption = 256"; \
+         echo "opcache.interned_strings_buffer = 32"; \
+         echo "opcache.max_accelerated_files = 20000"; \
+         echo "opcache.revalidate_freq = 2"; \
+       } > /usr/local/etc/php/conf.d/zz-chamilo.ini \
+    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
+
+COPY --chmod=0755 entrypoint.sh healthcheck.sh chamilo-env chamilo-exec /usr/local/bin/
+
+# --- dev ----------------------------------------------------------------------
+# For dev/chamilo-dev, which mounts a Chamilo working tree over /app/chamilo-lms:
+# the LMS of the final image would be hidden by it, so it is not here. This image
+# is smaller, and is built without Node or the front-end.
+#   git  : some of the LMS's tests list the tracked files (git ls-files), and are
+#          skipped without it.
+#   pcov : code coverage for PHPUnit. Off by default, as it slows PHP down: use
+#          `php -d pcov.enabled=1 bin/phpunit --coverage-...`. Not in 8.6, whose
+#          official image has no pecl.
+FROM settings AS dev
+RUN apt-get update && apt-get install -y --no-install-recommends git \
+    && if command -v pecl > /dev/null; then \
+         keep="$(apt-mark showmanual)" \
+         && apt-get install -y --no-install-recommends $PHPIZE_DEPS \
+         && pecl install pcov \
+         && docker-php-ext-enable pcov \
+         && echo "pcov.enabled=0" >> /usr/local/etc/php/conf.d/docker-php-ext-pcov.ini \
+         && apt-mark auto '.*' > /dev/null \
+         && apt-mark manual $keep > /dev/null \
+         && apt-get purge -y --auto-remove; \
+       fi \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear \
+    # The mounted tree belongs to the host user, and git refuses the tree of
+    # somebody else.
+    && git config --system --add safe.directory '*' \
+    && install -d -o www-data -g www-data /var/lib/chamilo
+WORKDIR /app/chamilo-lms
+
+# --- final --------------------------------------------------------------------
+FROM base
 
 # Copy in the source (with its built assets) from the assets stage, install
 # Composer deps, and chown — ONE layer.
@@ -202,54 +296,8 @@ RUN --mount=type=bind,from=assets,source=/src,target=/mnt/lms \
 
 WORKDIR /app/chamilo-lms
 
-# --- Runtime configuration (cheap layers; see the note on layer order) -------
-
-# The vhost: listens on :80, proxies .php to PHP-FPM at 127.0.0.1:9000,
-# docroot /app/chamilo-lms/public.
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-
-# Production PHP settings. The base image ships no php.ini at all, so PHP
-# falls back to its built-in defaults (display_errors=1, 2M uploads). Start
-# from the upstream production ini, then apply the LMS's needs on top:
-#   * uploads: match nginx's client_max_body_size (64m), or large uploads
-#     fail in PHP even though nginx accepted them;
-#   * expose_php off: no X-Powered-By version banner;
-#   * opcache sized for a Symfony app (~20k files). Timestamps stay validated
-#     (every 2s): the installer and admin actions rewrite PHP files under
-#     var/cache, and a stale opcache would serve the old ones.
-# Runtime memory limit: the FPM `www` pool defaults to 256M (php_value, which
-# outranks the ini's 4G), so an ordinary web request can't
-# allocate unboundedly. It is php_value, not php_admin_value, on purpose: the
-# LMS raises the limit itself where it needs more (the installer sets -1, the
-# updater 4G), and php_admin_value would block that — a fresh install then
-# dies at 256M.
-RUN cp /usr/local/etc/php/php.ini-production /usr/local/etc/php/php.ini \
-    && { \
-         echo "upload_max_filesize = 64M"; \
-         echo "post_max_size = 64M"; \
-         echo "max_execution_time = 300"; \
-         echo "expose_php = Off"; \
-         echo "date.timezone = UTC"; \
-         echo "opcache.memory_consumption = 256"; \
-         echo "opcache.interned_strings_buffer = 32"; \
-         echo "opcache.max_accelerated_files = 20000"; \
-         echo "opcache.revalidate_freq = 2"; \
-       } > /usr/local/etc/php/conf.d/zz-chamilo.ini \
-    && echo "php_value[memory_limit] = 256M" >> /usr/local/etc/php-fpm.d/www.conf
-
-# The entrypoint links the persistent state (/var/lib/chamilo — mount a
-# volume there) into the app tree, then runs the command. The default command,
-# `web`, runs PHP-FPM + nginx and stops the container if either one dies; any
-# other command runs as-is (e.g. `php bin/console ...`).
-COPY --chmod=0755 entrypoint.sh healthcheck.sh chamilo-env chamilo-exec /usr/local/bin/
-ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["web"]
-
-EXPOSE 80
-
-# Healthy = nginx answers and reaches PHP-FPM (see healthcheck.sh). Note:
-# podman ignores HEALTHCHECK when building in its default OCI format (use
-# `--format docker`); docker-compose.yml repeats the check, which works on
-# both.
-HEALTHCHECK --start-period=30s --interval=30s --timeout=10s --retries=3 \
-  CMD ["/usr/local/bin/healthcheck.sh"]
+# The settings, after the big layer (see the note on layer order in `base`).
+COPY --from=settings /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/default.conf
+COPY --from=settings /usr/local/etc/ /usr/local/etc/
+COPY --from=settings /usr/local/bin/entrypoint.sh /usr/local/bin/healthcheck.sh \
+     /usr/local/bin/chamilo-env /usr/local/bin/chamilo-exec /usr/local/bin/

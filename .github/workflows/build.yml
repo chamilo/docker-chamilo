@@ -198,6 +198,21 @@ jobs:
           PHP_VER: ${{ matrix.php }}
         run: tests/smoke.sh chamilo-lms-ci:ci
 
+      # The development image (dev/chamilo-dev): the layers it shares with the one
+      # above come from this builder's cache.
+      - name: Build the development image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          target: dev
+          load: true
+          build-args: |
+            PHP_VER=${{ matrix.php }}
+          tags: chamilo-lms-ci:dev
+
+      - name: Smoke test (development image)
+        run: tests/smoke-dev.sh chamilo-lms-ci:dev
+
       # Full install against MariaDB, pages render, and the install survives a
       # new container (see tests/install.sh).
       - name: Install test
