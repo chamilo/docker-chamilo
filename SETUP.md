@@ -170,7 +170,7 @@ MSSQL_ACCEPT_EULA=Y CHAMILO_DB=mssql chamilo-dev up
 
 The first `up` downloads the client library and the database image (several GB);
 later ones reuse them. `MSSQL_ACCEPT_EULA=Y` accepts Microsoft's licence terms
-for [SQL Server](https://go.microsoft.com/fwlink/?LinkId=746388) and for the
+for [SQL Server](https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf) and for the
 [ODBC driver](https://aka.ms/odbc18eula), and `up` reminds you of it. The
 Developer edition is not for production. Put the setting in this repo's `.env` to
 give it once. Oracle's images and

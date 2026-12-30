@@ -65,7 +65,7 @@ mssql_eula_warning() {
     [ "$db" = mssql ] || return 0
     cat >&2 <<'EOT'
 WARNING: by setting MSSQL_ACCEPT_EULA=Y you accept Microsoft's licence terms for
-  SQL Server:          https://go.microsoft.com/fwlink/?LinkId=746388
+  SQL Server:          https://www.microsoft.com/content/dam/microsoft/usetm/documents/sql-server/sql-server-2022-developer-express-evaluation/retail-packaged/SQLServer2022_SQLServer2022DeveloperExpressEvaluation_English.pdf
   ODBC Driver 18:      https://aka.ms/odbc18eula
 The Developer edition started here is not licensed for production use.
 EOT
