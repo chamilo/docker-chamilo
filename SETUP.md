@@ -157,6 +157,41 @@ installer, as in the standard setup.
 Always start it with `dev/chamilo-dev`, which gives each tree its own project and
 port. It only listens on `127.0.0.1`, as debug is on.
 
+### Oracle and SQL Server
+
+Chamilo supports both as a beta, for new installations only. Their drivers are
+not in the normal images: `CHAMILO_DB` builds a development image that has them,
+and starts that database instead of MariaDB. Give it on every command:
+
+```bash
+CHAMILO_DB=oracle chamilo-dev up
+MSSQL_ACCEPT_EULA=Y CHAMILO_DB=mssql chamilo-dev up
+```
+
+The first `up` downloads the client library and the database image (several GB);
+later ones reuse them. `MSSQL_ACCEPT_EULA=Y` accepts Microsoft's licence terms
+for the ODBC driver and for SQL Server Developer edition, which is not for
+production; put it in this repo's `.env` to give it once. Oracle's images and
+Instant Client have their own terms. Both are amd64 only, and each database
+wants 2 GB of memory or more.
+
+In the web installer, the host is `db`:
+
+| Database | Port | Name | User | Password |
+|----------|------|------|------|----------|
+| Oracle | 1521 | service `FREEPDB1` | `DATABASE_USER` (`chamilo`) | `DATABASE_PASSWORD` (`chamilo`) |
+| SQL Server | 1433 | `chamilo` | `sa` | `MSSQL_SA_PASSWORD` (`Chamilo_Dev_2026`) |
+
+For SQL Server, also tick the option to trust the server certificate.
+Creating the schema takes much longer on Oracle: leave the installer's last page
+open until it finishes.
+
+Each database has its own stack, data volume and port. A tree runs on one at a
+time: `up` with another `CHAMILO_DB` swaps the tree's `.env` (the others wait in
+`var/chamilo-dev/`) and clears Symfony's cache, once you have stopped the
+running stack with `down`. The tree needs a Chamilo version that supports the
+database, newer than v3.0.2.
+
 ### With podman
 
 Use Docker Compose there too: it talks to podman through podman's API socket. The

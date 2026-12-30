@@ -1,0 +1,28 @@
+# Development only: Oracle Database Free (beta in the LMS) instead of MariaDB.
+# Used on top of docker-compose.dev.yml by `CHAMILO_DB=oracle dev/chamilo-dev`.
+# See "Oracle and SQL Server" in SETUP.md. Needs Compose 2.24+ (for `!override`).
+#
+# In the web installer: host `db`, port 1521, service name FREEPDB1, user and
+# password DATABASE_USER and DATABASE_PASSWORD.
+services:
+  chamilo:
+    image: chamilo-lms-dev-oracle
+    build:
+      target: dev-oracle
+  db:
+    image: docker.io/gvenzl/oracle-free:23-slim-faststart
+    environment: !override
+      - ORACLE_PASSWORD=${DATABASE_ROOT_PASSWORD:?required in .env}
+      - APP_USER=${DATABASE_USER:-chamilo}
+      - APP_USER_PASSWORD=${DATABASE_PASSWORD:?required in .env}
+    volumes: !override
+      - oracle_data:/opt/oracle/oradata
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 10s
+      retries: 30
+      start_period: 60s
+
+volumes:
+  oracle_data:
