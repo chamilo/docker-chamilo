@@ -170,8 +170,10 @@ MSSQL_ACCEPT_EULA=Y CHAMILO_DB=mssql chamilo-dev up
 
 The first `up` downloads the client library and the database image (several GB);
 later ones reuse them. `MSSQL_ACCEPT_EULA=Y` accepts Microsoft's licence terms
-for the ODBC driver and for SQL Server Developer edition, which is not for
-production; put it in this repo's `.env` to give it once. Oracle's images and
+for [SQL Server](https://go.microsoft.com/fwlink/?LinkId=746388) and for the
+[ODBC driver](https://aka.ms/odbc18eula), and `up` reminds you of it. The
+Developer edition is not for production. Put the setting in this repo's `.env` to
+give it once. Oracle's images and
 Instant Client have their own terms. Both are amd64 only, and each database
 wants 2 GB of memory or more.
 
