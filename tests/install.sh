@@ -163,19 +163,21 @@ verify_site() { # verify_site <label>
     check "$1: admin can log in" 200 "$(curl -s -c "$WORK/admin" -o /dev/null -w '%{http_code}' --max-time 60 \
         -H 'Content-Type: application/json' \
         -d '{"username":"admin","password":"Install-Test-Admin-1"}' "$URL/login_json")"
-    # Older pages: PHP files run directly, not through public/index.php. If a
-    # new LMS release moves one of them, pick another under public/main/admin/.
-    check "$1: older page redirects to its new address" "302 $URL/admin" \
-        "$(curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 60 "$URL/main/admin/index.php")"
-    check "$1: older page renders" 200 "$(curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code}' --max-time 60 "$URL/main/admin/statistics.php")"
-    # This one formats dates with the platform language (IntlDateFormatter),
-    # which fails if the installer was given a language that isn't a locale.
-    check "$1: older page with dates renders" 200 "$(curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code}' --max-time 60 "$URL/main/admin/user_information.php?user_id=1")"
     local js
     js=$(curl -s --max-time 30 "$URL/build/entrypoints.json" | python3 -c 'import json,sys; e=json.load(sys.stdin)["entrypoints"]; print(next(f for v in e.values() for f in v.get("js", [])))' 2>/dev/null || true)
     if [ -n "$js" ]; then check "$1: built JS asset" 200 "$(http "$js")"; else bad "$1: built JS asset: no entrypoints.json"; fi
 }
 verify_site "installed"
+
+# Older pages: PHP files run directly, not through public/index.php. Once is
+# enough: the new container below runs the same image. The LMS is moving these
+# pages to Vue, and leaves a redirect: if a check gets a 302 with another
+# address, pick another page under public/main/ that still renders.
+old_page() { curl -s -b "$WORK/admin" -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 60 "$URL$1" | sed 's/ $//'; }
+check "older page redirects to its new address" "302 $URL/admin" "$(old_page /main/admin/index.php)"
+# This one formats dates with the platform language (IntlDateFormatter), which
+# fails if the installer was given a language that isn't a locale.
+check "older page with dates renders" 200 "$(old_page /main/session/session_add.php)"
 
 # --- A new container keeps the installation --------------------------------------
 docker rm -f "$APP" >/dev/null
