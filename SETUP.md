@@ -188,7 +188,7 @@ open until it finishes.
 
 Each database has its own stack, data volume and port. A tree runs on one at a
 time: `up` with another `CHAMILO_DB` swaps the tree's `.env` (the others wait in
-`var/chamilo-dev/`) and clears Symfony's cache, once you have stopped the
+`~/.local/state/chamilo-dev/`) and clears Symfony's cache, once you have stopped the
 running stack with `down`. The tree needs a Chamilo version that supports the
 database, newer than v3.0.2.
 

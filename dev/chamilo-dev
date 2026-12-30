@@ -12,7 +12,7 @@
 #
 # $CHAMILO_DB picks the database: mariadb (default), oracle or mssql (both beta
 # in Chamilo; mssql also needs MSSQL_ACCEPT_EULA=Y). Each has its own stack,
-# volume and port, and its own .env in the tree, so give it on every command:
+# volume, port and .env, so give it on every command:
 #
 #   CHAMILO_DB=oracle chamilo-dev up
 #
@@ -68,11 +68,16 @@ dc() {
 }
 
 # The installer's .env names the database Chamilo was installed on, and it wins
-# over the stack's settings. Keep one per database in var/ (gitignored), and
-# drop Symfony's cache, which holds mappings adapted to the platform.
-state=$CHAMILO_SRC/var/chamilo-dev
+# over the stack's settings. Keep one per database, and drop Symfony's cache,
+# which holds mappings adapted to the platform. They are kept outside the tree:
+# code in the container can write there, and must not steer the moves below.
+state=${XDG_STATE_HOME:-$HOME/.local/state}/chamilo-dev/$base_project
 env_db=mariadb
 [ ! -f "$state/db" ] || env_db=$(cat "$state/db")
+case "$env_db" in
+    mariadb | oracle | mssql) ;;
+    *) echo "chamilo-dev: unknown database '$env_db' in $state/db" >&2; exit 1 ;;
+esac
 
 switch_env() {
     [ "$env_db" != "$db" ] || return 0
