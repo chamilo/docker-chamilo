@@ -100,8 +100,10 @@ jobs:
           DATABASE_HOST: db.example.test
           # Required by docker-compose.dev.yml; dev/chamilo-dev sets it.
           CHAMILO_SRC: .
+          # Required by docker-compose.mssql.yml: this only parses it.
+          MSSQL_ACCEPT_EULA: "Y"
         run: |
-          for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml" "-f docker-compose.dev.yml"; do
+          for extra in "" "-f docker-compose.mysql.yml" "-f docker-compose.postgresql.yml" "-f docker-compose.external-db.yml" "-f docker-compose.dev.yml" "-f docker-compose.dev.yml -f docker-compose.oracle.yml" "-f docker-compose.dev.yml -f docker-compose.mssql.yml"; do
             echo "docker-compose.yml $extra"
             docker compose --env-file .env.example -f docker-compose.yml $extra config --quiet
           done

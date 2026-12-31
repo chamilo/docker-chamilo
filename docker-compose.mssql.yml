@@ -1,0 +1,31 @@
+# Development only: SQL Server 2022 Developer (beta in the LMS) instead of MariaDB.
+# Used on top of docker-compose.dev.yml by `CHAMILO_DB=mssql dev/chamilo-dev`.
+# Set MSSQL_ACCEPT_EULA=Y to accept Microsoft's licence terms: the server and the
+# ODBC driver both require it. See "Oracle and SQL Server" in SETUP.md. Needs
+# Compose 2.24+ (for `!override`).
+#
+# In the web installer: host `db`, port 1433, user `sa`, password
+# MSSQL_SA_PASSWORD (default Chamilo_Dev_2026), and trust the server certificate.
+services:
+  chamilo:
+    image: chamilo-lms-dev-mssql
+    build:
+      target: dev-mssql
+      args:
+        MSSQL_ACCEPT_EULA: ${MSSQL_ACCEPT_EULA:?set MSSQL_ACCEPT_EULA=Y to accept Microsoft's licence terms}
+  db:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment: !override
+      - ACCEPT_EULA=${MSSQL_ACCEPT_EULA:?set MSSQL_ACCEPT_EULA=Y to accept Microsoft's licence terms}
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:-Chamilo_Dev_2026}
+    volumes: !override
+      - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q 'SELECT 1'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  mssql_data:

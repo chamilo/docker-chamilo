@@ -14,6 +14,7 @@
 #   settings : base + the vhost, the PHP settings and the scripts.
 #   dev    : settings + git and pcov, WITHOUT the LMS: dev/chamilo-dev mounts a
 #            working tree there. Built only with `--target dev`.
+#   dev-oracle, dev-mssql : dev + the Oracle or SQL Server driver.
 #   final  : base + the built source + Composer dependencies + the settings.
 #            The default target: it must stay the last stage.
 ARG PHP_VER=8.3
@@ -258,6 +259,62 @@ RUN apt-get update && apt-get install -y --no-install-recommends git \
     && git config --system --add safe.directory '*' \
     && install -d -o www-data -g www-data /var/lib/chamilo
 WORKDIR /app/chamilo-lms
+
+# --- dev-oracle, dev-mssql ----------------------------------------------------
+# The development image plus a vendor's client library and PHP driver, for the
+# LMS's beta support of Oracle and SQL Server. Built only when targeted
+# (CHAMILO_DB=oracle or mssql with dev/chamilo-dev): nothing is downloaded from
+# Oracle or Microsoft otherwise. amd64 only.
+FROM dev AS dev-oracle
+RUN test "$(dpkg --print-architecture)" = amd64 || { echo "dev-oracle: amd64 only" >&2; exit 1; } \
+    && apt-get update \
+    && keep="$(apt-mark showmanual)" \
+    && apt-get install -y --no-install-recommends libaio1t64 unzip $PHPIZE_DEPS \
+    # The client still asks for the library under its former name.
+    && ln -s libaio.so.1t64 /usr/lib/x86_64-linux-gnu/libaio.so.1 \
+    && mkdir -p /opt/oracle && cd /opt/oracle \
+    && for part in basic sdk; do \
+         curl -fsSL -o $part.zip https://download.oracle.com/otn_software/linux/instantclient/instantclient-$part-linuxx64.zip \
+         && unzip -qo $part.zip && rm $part.zip || exit 1; \
+       done \
+    && ln -s /opt/oracle/instantclient_* /opt/oracle/instantclient \
+    && echo /opt/oracle/instantclient > /etc/ld.so.conf.d/oracle-instantclient.conf \
+    && ldconfig \
+    # oci8 is part of PHP's sources up to 8.3, a PECL extension from 8.4.
+    && if php -r 'exit(PHP_VERSION_ID < 80400 ? 0 : 1);'; then \
+         docker-php-ext-configure oci8 --with-oci8=instantclient,/opt/oracle/instantclient \
+         && docker-php-ext-install -j$(nproc) oci8; \
+       else \
+         echo instantclient,/opt/oracle/instantclient | pecl install oci8 && docker-php-ext-enable oci8; \
+       fi \
+    && apt-mark auto '.*' > /dev/null \
+    && apt-mark manual $keep libaio1t64 > /dev/null \
+    && apt-get purge -y --auto-remove \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear \
+    && php -m | grep -qx oci8 \
+    # The installer creates the schema in one request, which takes far longer on
+    # Oracle than nginx's 300s (some 400 tables, each with a trigger and a sequence).
+    && sed -i 's/\(fastcgi_read_timeout *\)300s;/\13600s;/' /etc/nginx/conf.d/default.conf \
+    && grep -q 'fastcgi_read_timeout *3600s;' /etc/nginx/conf.d/default.conf
+
+FROM dev AS dev-mssql
+# The ODBC driver is only installed by someone who accepts Microsoft's licence.
+ARG MSSQL_ACCEPT_EULA
+RUN test "$MSSQL_ACCEPT_EULA" = Y || { echo "dev-mssql: set MSSQL_ACCEPT_EULA=Y to accept Microsoft's licence terms" >&2; exit 1; } \
+    && apt-get update \
+    && keep="$(apt-mark showmanual)" \
+    && . /etc/os-release \
+    && curl -fsSL -o /tmp/microsoft.deb "https://packages.microsoft.com/config/debian/$VERSION_ID/packages-microsoft-prod.deb" \
+    && dpkg -i /tmp/microsoft.deb && rm /tmp/microsoft.deb \
+    && apt-get update \
+    && ACCEPT_EULA=Y apt-get install -y --no-install-recommends msodbcsql18 unixodbc-dev $PHPIZE_DEPS \
+    && pecl install pdo_sqlsrv \
+    && docker-php-ext-enable pdo_sqlsrv \
+    && apt-mark auto '.*' > /dev/null \
+    && apt-mark manual $keep msodbcsql18 unixodbc > /dev/null \
+    && apt-get purge -y --auto-remove \
+    && rm -rf /var/lib/apt/lists/* /tmp/pear \
+    && php -m | grep -qx pdo_sqlsrv
 
 # --- final --------------------------------------------------------------------
 FROM base

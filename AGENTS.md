@@ -28,6 +28,7 @@ the LMS source tree here; that bloats the repo and defeats the slim design.
 | `tests/smoke.sh` | Image checks without a DB: web tier, the host PHP sees, PHP settings, state volume, supervision, commands, development switches. |
 | `tests/smoke-dev.sh` | The same kind of checks for the `dev` image, with a minimal tree mounted. |
 | `tests/install.sh` | Full install against MariaDB (or MySQL, PostgreSQL, SQLite); pages render, Chamilo's older `/main/*.php` pages too, the admin can log in; a new container keeps the install. |
+| `docker-compose.oracle.yml`, `docker-compose.mssql.yml` | Development only, on top of `docker-compose.dev.yml` (`CHAMILO_DB` of `chamilo-dev`): Oracle or SQL Server as `db`, with the `dev-oracle` or `dev-mssql` stage. CI only checks that they parse. |
 | `.dockerignore` | Keeps the build context lean (docs, VCS, logs, tests). |
 
 ## Build
@@ -199,8 +200,9 @@ docker compose exec chamilo chamilo-exec php bin/console list   # in the running
     The entrypoint refuses the non-MySQL drivers when the LMS's
     `doctrine.yaml` has no `DATABASE_URL` (v3.0.2). `var/data/` is linked into
     the volume for the SQLite file. The installer's form cannot be preselected
-    from outside; users pick the backend there. MSSQL/Oracle: the LMS has no
-    code for them, so they are not accepted.
+    from outside; users pick the backend there. MSSQL/Oracle (LMS beta) are
+    for development only (`CHAMILO_DB`): the installer writes their
+    `DATABASE_URL` into `.env`, so `DATABASE_DRIVER` doesn't accept them.
     `exec` skips the entrypoint, so what it computes (the `DATABASE_URL`, the
     unset of empty variables) lives in `chamilo-env`, which both the entrypoint
     and `chamilo-exec` source. Run commands in a running container through
